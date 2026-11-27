@@ -1,0 +1,22 @@
+{
+  "name": "socialmod",
+  "version": "1.4.0",
+  "description": "SocialMod \u2014 all-in-one browser extension that adds power-user and on-device AI features to Instagram and other social platforms on the web.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "deploy:win": "npm run build && node scripts/deploy-win.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.308",
+    "esbuild": "^0.25.0",
+    "onnxruntime-node": "^1.31.1",
+    "typescript": "^5.8.2"
+  },
+  "dependencies": {
+    "@vladmandic/face-api": "^1.7.15",
+    "onnxruntime-web": "^1.31.1"
+  },
+  "license": "MIT"
+}

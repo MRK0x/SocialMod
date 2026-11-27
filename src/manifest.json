@@ -1,0 +1,120 @@
+{
+  "manifest_version": 3,
+  "name": "SocialMod",
+  "version": "1.4.0",
+  "description": "All-in-one social mod for the web: Reels player & tools, on-device music removal and content filtering, AI video analysis with sources, story composer, and privacy controls for Instagram, X, Facebook, YouTube and TikTok.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArRo6KZ/lRUYt2uk72mibwt55VRCnr+61A4ISAo/cJzDjzBlzzHe0wKzC/k0VV11/ZW8T+U2caxSobMOh0nkMMVEQHufTApMIi3STdq0Uz73CmB/cO59unX0pKN2+5DdtipNFnedOMIKN+peWeclinAfzTmkYzImaFlgsiv5rqJTz5bC5IsN8d+69SJUtaVtlfSfPpl82m0XbmvEuwjnoD4Rklti0nXiqH8ob/cxEzF8geR+WtXMdNw5I1NOHg1XgLfBHaOzPSHoo4yp2ztduD9bxsPH/xITihSwmVMARKinarYLyzuia2XUpHIkQ6L2hqeIyJHMePasl3RJ65M7fbQIDAQAB",
+  "permissions": [
+    "storage",
+    "declarativeNetRequest",
+    "downloads",
+    "identity",
+    "offscreen",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "https://*.instagram.com/*",
+    "https://*.cdninstagram.com/*",
+    "https://*.fbcdn.net/*",
+    "https://x.com/*",
+    "https://*.x.com/*",
+    "https://*.twitter.com/*",
+    "https://*.facebook.com/*",
+    "https://*.youtube.com/*",
+    "https://*.tiktok.com/*",
+    "https://openrouter.ai/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.openai.com/*",
+    "https://api.anthropic.com/*",
+    "https://huggingface.co/*",
+    "https://*.huggingface.co/*",
+    "https://*.hf.co/*",
+    "https://auth.openai.com/*",
+    "http://127.0.0.1/*",
+    "https://video.twimg.com/*",
+    "https://pbs.twimg.com/*",
+    "https://*.tiktokcdn.com/*",
+    "https://*.tiktokcdn-us.com/*",
+    "https://aistudio.google.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.instagram.com/*"
+      ],
+      "js": [
+        "interceptor.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://*.instagram.com/*",
+        "https://x.com/*",
+        "https://*.x.com/*",
+        "https://*.twitter.com/*",
+        "https://*.facebook.com/*",
+        "https://*.youtube.com/*",
+        "https://*.tiktok.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_end"
+    },
+    {
+      "matches": [
+        "https://aistudio.google.com/*"
+      ],
+      "js": [
+        "aistudio.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "popup/index.html",
+        "popup/popup.js",
+        "popup/style.css"
+      ],
+      "matches": [
+        "https://*.instagram.com/*",
+        "https://x.com/*",
+        "https://*.x.com/*",
+        "https://*.twitter.com/*",
+        "https://*.facebook.com/*",
+        "https://*.youtube.com/*",
+        "https://*.tiktok.com/*"
+      ]
+    }
+  ],
+  "action": {
+    "default_popup": "popup/index.html",
+    "default_title": "SocialMod"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  },
+  "cross_origin_embedder_policy": {
+    "value": "credentialless"
+  },
+  "cross_origin_opener_policy": {
+    "value": "same-origin"
+  }
+}

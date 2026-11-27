@@ -1,0 +1,15 @@
+# dependencies
+node_modules/
+
+# build output (run `npm run build`)
+dist/
+
+# local caches & secrets (never commit)
+.keys/
+*.pem
+.model-cache/
+
+# os / editor
+.DS_Store
+Thumbs.db
+*.log
