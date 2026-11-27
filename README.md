@@ -186,3 +186,8 @@ SocialMod is an independent, educational project. It is not affiliated with, end
 ## License
 
 [MIT](LICENSE)
+
+## Credits
+
+- Created and maintained by MRK0x.
+- Built with AI pair-programming (Claude Code and Google Gemini).
