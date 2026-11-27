@@ -196,3 +196,5 @@ SocialMod is an independent, educational project. It is not affiliated with, end
 
 - Created and maintained by MRK0x.
 - Built with AI pair-programming (Claude Code and Google Gemini).
+
+> Also built with OpenAI Codex.
