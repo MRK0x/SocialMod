@@ -684,7 +684,7 @@ export class CreatorStudio {
     cap.value = this.captionDraft;
     const counters = this.el('div', 'counters');
     const tagsOut = this.el('div', 'tag-stats');
-    for (const t of this.tagStats) tagsOut.appendChild(this.el('span', `tstat ${t.cls}`, t.text));
+    for (const t of this.tagStats) tagsOut.appendChild(Object.assign(this.el('span', `tstat ${t.cls}`, t.text), { dir: 'ltr' }));
     const update = () => {
       this.captionDraft = cap.value;
       const tags = hashtags(cap.value);
@@ -881,6 +881,7 @@ export class CreatorStudio {
     if (!tags.length) return void out.appendChild(this.el('div', 'muted', c.tagsNone));
     for (const t of tags) {
       const chip = this.el('span', 'tstat', `#${t} …`);
+      chip.dir = 'ltr';
       out.appendChild(chip);
       try {
         const info = await IgWeb.get(`/api/v1/tags/${encodeURIComponent(t)}/info/`);

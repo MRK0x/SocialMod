@@ -1,246 +1,366 @@
 <div align="center">
 
-# SocialMod
+<img src="screenshots/banner.png" alt="SocialMod: Instagram on the web, without the limits" width="100%"/>
 
-**An all-in-one, privacy-first browser extension that turns the web version of Instagram (and other social platforms) into a power-user experience — with on-device AI.**
+<br/>
 
-Manifest V3 · TypeScript · Runs on Chrome, Edge, Brave, Opera, Arc · No tracking · No middle server
+**An all-in-one, privacy-first browser extension that turns the web version of Instagram (and other social platforms) into a full creator and power-user tool, with on-device AI and a built-in MCP server for your own AI agents.**
+
+![Manifest V3](https://img.shields.io/badge/Manifest-V3-7b61ff?style=flat-square)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-2fb4ff?style=flat-square)
+![MCP](https://img.shields.io/badge/MCP-23_tools-e8458b?style=flat-square)
+![Browsers](https://img.shields.io/badge/Chrome%20·%20Edge%20·%20Brave%20·%20Opera%20·%20Arc-supported-22c58b?style=flat-square)
+![License](https://img.shields.io/badge/license-MIT-f4f4f7?style=flat-square)
+
+[Features](#-features) · [Creator Studio](#-creator-studio) · [AI agents (MCP)](#-ai-agents-mcp) · [Install](#-install) · [How to use](#-how-to-use) · [Develop & extend](#-develop--extend) · [Roadmap](#-roadmap)
 
 </div>
 
 ---
 
-SocialMod adds the features the web is missing — a real Reels player, story composer, feed/algorithm control, and AI that actually *watches* the video — while doing the heavy work **on your own machine**. API keys are optional (sign in with an account instead), AI model inference for filtering runs locally with WebGPU, and nothing about you is sent to any server that isn't the official provider you chose.
+## Why SocialMod
+
+Instagram's phone app can do things its website can't: stories with music, interactive stickers, reels with licensed songs, scheduling, story viewers. SocialMod brings those features to the browser and adds things neither has:
+
+- **Everything runs in your own browser session.** It uses the same requests Instagram's web app makes. Your password and cookies never leave the browser, and there is no SocialMod server.
+- **No watermark, no tracking, no paywall.** All features are free and open source.
+- **Your AI, your rules.** On-device models for filtering, the AI provider *you* sign in to for analysis, and a local MCP server so Claude Code, Codex, Cursor or Claude Desktop can work for you.
+
+---
+
+## ✨ Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🎨 Creator tools
+- **Creator Studio**: posts, carousels (up to 20), reels, story viewers
+- **Story composer** with filters, text, drawing and interactive stickers
+- **Instagram's music library** on stories and reels
+- **Scheduling** through Instagram's own scheduler
+- **Hashtag analyzer**, people tags, collaborators, location
+
+</td>
+<td width="50%" valign="top">
+
+### 🤖 AI
+- **AI agents (MCP)**: 23 tools for Claude Code, Codex, Cursor, Claude Desktop
+- **AI that watches the video**: analysis, "what is this?" with sources, fact-check
+- **On-device models**: music removal, smart content shield, music detection
+- **Accounts, not keys**: ChatGPT, OpenRouter, Gemini, Chrome built-in AI
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### ▶️ Player & media
+- 60 fps Reels/video scrubber with glass controls
+- YouTube-style keyboard shortcuts, hold-to-speed, auto-advance
+- HD video and full-resolution image download
+
+</td>
+<td valign="top">
+
+### 🛡 Privacy & control
+- Ghost mode for stories and DMs
+- "Following only" feed, topic and keyword filters with reasons
+- Focus mode, Reels passcode lock, quiet hours, native themes
+
+</td>
+</tr>
+</table>
+
+---
+
+## 🎬 Creator Studio
+
+One **+** button on Instagram opens everything you can create.
 
 <div align="center">
-<img src="screenshots/poster.png" width="420" alt="SocialMod"/>
+<img src="screenshots/create-menu.png" width="300" alt="Create menu: Story, Post / Carousel, Reel, Story viewers"/>
 </div>
+
+### Posts and carousels
+
+<div align="center">
+<img src="screenshots/studio-post.png" width="88%" alt="Creator Studio: post and carousel composer"/>
+</div>
+
+- Up to **20 photos and videos** in one carousel, drag to reorder.
+- Aspect presets: **original, 1:1, 4:5, 16:9**, with *fill* or a blurred *fit*.
+- **People tags** you drag directly on the photo, **collaborators** (Collab invites, up to 5) and **location** search.
+- **Caption tools**: live limits for characters (2200), hashtags (30) and mentions (20), plus a **hashtag analyzer** that shows each tag's post count and flags restricted tags.
+- **Hide like counts** and **turn off comments**.
+- **Schedule**: Instagram itself publishes the post at the time you pick, even with your computer off. No third-party server is involved.
+
+### Reels with Instagram music
+
+<div align="center">
+<img src="screenshots/studio-reel.png" width="88%" alt="Creator Studio: reel composer with Instagram's music library"/>
+</div>
+
+- Search Instagram's **licensed music library** or browse **"For you"**, with a preview button on every track.
+- The song is attached natively, so it appears **by name on the Reel**, like on the phone.
+- **Cover frame picker**, "also show in profile grid", collaborators, location and scheduling.
+
+### Stories with music and stickers
+
+<img src="screenshots/story-music.png" align="right" width="230" alt="Story composer with music"/>
+
+- An app-like **9:16 editor**: filters, Arabic-aware text, freehand drawing, emoji.
+- **Interactive stickers**: poll, question, countdown, quiz, slider, mention, hashtag, location and **link**.
+- **Music**: "For you", search, or **your own audio file**. You get the **full song**, Instagram's own **highlight points** (jump to the best part), start, length and volume controls. Photo stories become video stories automatically.
+- Share to **Your story** or **Close friends**.
+
+### Story viewers
+
+Every viewer of each of your active stories, with a name filter and **CSV export**.
+
+<br clear="right"/>
+
+---
+
+## ⚡ AI agents (MCP)
+
+SocialMod includes a local **[Model Context Protocol](https://modelcontextprotocol.io) server**, so the AI agent you already use can work inside your logged-in Instagram, on any account type (personal, creator or business).
+
+<div align="center">
+<img src="screenshots/mcp-flow.png" width="100%" alt="How SocialMod MCP works: AI agent → socialmod-mcp → SocialMod extension → Instagram"/>
+</div>
+
+### Set it up (2 minutes)
+
+**1. Install the server**
+
+```sh
+cd companion/socialmod-mcp
+npm install
+```
+
+**2. Register it with your agent**
+
+```sh
+# Claude Code
+claude mcp add socialmod -- node /absolute/path/to/companion/socialmod-mcp/index.mjs
+
+# Codex
+codex mcp add socialmod -- node /absolute/path/to/companion/socialmod-mcp/index.mjs
+```
+
+For Cursor, Claude Desktop or any other client, add this to its MCP config:
+
+```json
+{ "mcpServers": { "socialmod": { "command": "node", "args": ["/absolute/path/to/companion/socialmod-mcp/index.mjs"] } } }
+```
+
+**3. Pair the browser (once)**
+
+```sh
+node companion/socialmod-mcp/index.mjs --pair     # prints your pairing code
+```
+
+In Chrome, open SocialMod settings → **Tools** → **AI agents (MCP)**. Paste the code into **Pairing code**, then turn on **Connect AI agents**. The status line shows **Connected ✓**.
+
+### Try it
+
+```text
+Who am I logged in as, and how many followers do I have?
+Show me the last 5 posts of @nasa with their like counts.
+Find a calm Fairuz song and publish ~/Videos/sunset.mp4 as a reel with it, scheduled for tomorrow 9am.
+Scan my audience and tell me who unfollowed me and who doesn't follow me back.
+Check these hashtags and keep only the ones under 1M posts: #travel #baghdad #streetphoto
+Download the last 20 posts of @natgeo.
+```
+
+### Tools (23)
+
+| Group | Tools |
+|---|---|
+| **Account & profiles** | `account_info`, `profile_get`, `posts_list`, `saved_list`, `search` (users, places, hashtag posts) |
+| **Audience** | `followers_list`, `audience_scan` → `audience_report` (unfollowed you, new followers, not following back, fans; CSV export), `friendship_status`, `follow_requests_list` |
+| **Stories** | `my_stories`, `story_viewers` |
+| **Publishing** | `publish_post` (photo or carousel up to 20, tags, collaborators, location, scheduling), `publish_reel` (Instagram music, cover, scheduling), `publish_story` (close friends, link sticker) |
+| **Helpers** | `music_search`, `location_search`, `hashtag_info`, `notifications_list` |
+| **Messages** | `dm_inbox`, `dm_thread` |
+| **Downloads** | `media_download`, `profile_download` (original quality, saved to `Downloads/SocialMod/`) |
+
+- **Media** for publishing are local file paths or public http(s) URLs (up to 100 MB per file).
+- **Human pace**: calls go through one queue per account with natural gaps; long jobs (audience scans) run in the background and are polled. `instant: true` skips the queue when you explicitly ask.
+- Your agent asks for permission before each publishing tool, as usual.
+
+### Security model
+
+| Protection | What it does |
+|---|---|
+| Loopback only | The server listens on `127.0.0.1` and accepts sockets only from the SocialMod extension's id. |
+| Mutual pairing | Server and extension each prove they hold the pairing code (HMAC challenge in both directions) before any call. Another local program can impersonate neither side. |
+| Media guard | Only real photo/video files are accepted: the extension *and* file signature are checked, with real-path resolution. URLs must be public: local, private and link-local addresses are refused at connect time, on every redirect, with a total download deadline. |
+| Trusted tool list | The tool names and descriptions your agent sees come only from the server's bundled list. |
+| No telemetry | Nothing is reported anywhere. Instagram traffic is your browser's own. |
+
+Options: `SOCIALMOD_MCP_PORT` (default `48390`), `SOCIALMOD_MCP_HOME` (pairing code location, default `~/.socialmod`), `SOCIALMOD_EXTENSION_IDS`.
+
+---
+
+## 🧠 AI that watches the video
+
+<img src="screenshots/ai.png" align="right" width="240" alt="AI tab"/>
+
+SocialMod has two independent AI layers.
+
+**1. On-device models (no account, no uploads).** They run locally via **onnxruntime-web** with WebGPU (CPU fallback). You download them once from the **Filters** tab, and they then work offline.
+- **Music removal**: an HTDemucs model separates the voices and plays them in sync with the video.
+- **Content shield**: a person detector (D-FINE) plus a CLIP model recognize people, including in hijab, niqab or abaya, from behind, or in drawings, and blur **only the person region**.
+- **Music detection**: YAMNet tells music from speech. Recitation without instruments is not treated as music.
+
+**2. Providers you sign in to (accounts, not keys).** Requests go **directly** from your browser to the provider you chose.
+- **ChatGPT** (your plan), **OpenRouter** (Claude, Gemini, GPT, free models), **Google Gemini** (free), Chrome's **built-in model**, or any **OpenAI-compatible endpoint**.
+- An **Auto router** picks the best connected provider per task. Models that accept video watch it with sound; others get sampled frames.
+- Actions: **full video analysis**, **"what is this?" with real web sources**, **speech extraction + fact-check with cited links**, ad/credibility check, free-form questions.
+
+<br clear="right"/>
 
 <div align="center">
 <table>
 <tr>
-<td><img src="screenshots/player.png" width="230" alt="Player tab"/></td>
-<td><img src="screenshots/ai.png" width="230" alt="AI accounts"/></td>
-<td><img src="screenshots/filters.png" width="230" alt="Filters / on-device models"/></td>
+<td><img src="screenshots/player.png" width="210" alt="Player"/></td>
+<td><img src="screenshots/filters.png" width="210" alt="Filters"/></td>
+<td><img src="screenshots/tools.png" width="210" alt="Tools"/></td>
+<td><img src="screenshots/privacy.png" width="210" alt="Privacy"/></td>
 </tr>
 <tr>
 <td align="center"><sub>Player & shortcuts</sub></td>
-<td align="center"><sub>AI — accounts, no key needed</sub></td>
 <td align="center"><sub>On-device filtering</sub></td>
+<td align="center"><sub>Tools</sub></td>
+<td align="center"><sub>Privacy</sub></td>
 </tr>
 </table>
 </div>
 
-## Highlights
+---
 
-### Player & media
-- **60 fps Reels/video scrubber** anchored to the active video, with a hover glass capsule (time, volume, speed, Picture-in-Picture, HD download).
-- **YouTube-style keyboard shortcuts** that pause automatically inside text fields.
-- **Auto-advance** to the next Reel, **remember playback speed**, **hold-to-speed** (press to fast-forward), and **direct HD download** of the original CDN file.
-- **Full-resolution image download** on hover for posts, carousels, stories and tweets.
+## 📦 Install
 
-### On-device AI filtering (no cloud, no uploads)
-- **Remove background music, keep the voices** — a local HTDemucs model separates vocals and plays them in sync with the video. Works on Instagram; falls back gracefully on weak hardware.
-- **Smart content shield** — a person detector + CLIP understanding model that recognizes people even in hijab/niqab/abaya, from behind, or in drawings, and blurs **only the person region**. Cover styles: blur, mosaic, grayscale, black/white, custom color; separate rules for images and video.
-- **Music detection** (YAMNet) distinguishes music from speech; recitation without instruments is not treated as music.
-
-### Algorithm & feed control
-- **"Following only" chronological feed**, **Explore/Reels filtering** by 20 built-in topics (Arabic + English), blocked keywords, blocked/trusted accounts, whitelist or blacklist mode.
-- Every hidden item shows *why* it was hidden, with a one-click reveal.
-
-### AI that watches the video — accounts, not keys
-<img src="screenshots/ai.png" align="right" width="250" alt="AI tab"/>
-
-- **Sign in with an account** instead of pasting keys: ChatGPT (your Plus/Pro plan, via OpenAI's official program), OpenRouter (Claude, Gemini, GPT and free models), Google Gemini (free), or Chrome's **built-in on-device model** (no account at all).
-- **Auto mode** picks the best connected provider for each task.
-- Actions: **full video analysis**, **"what is this video?" with real web sources**, **speech extraction + fact-check with cited links**, ad/credibility analysis, and a free-form **ask** box.
-- Gemini and (via OpenRouter) Google models can watch the whole video with sound; other models receive sampled frames.
-
-### Story composer
-- An app-like 9:16 editor: filters, text (Arabic-aware), freehand drawing, interactive stickers (poll, question, countdown, quiz, mention, hashtag, location, **link**), a preview step, and H.264 video re-encode so overlays burn into video stories.
-- **Instagram's music library on stories**: "For you" list, search, full-length songs with Instagram's own highlight points, start/length/volume controls, or **your own audio file**. The song is mixed into the story; photo stories become video stories automatically.
-- Share to **Your story** or **Close friends**. No watermark, no tracking.
-
-### SocialMod Studio (desktop publisher)
-- One **+** button opens Story, Post, Reel or Story viewers.
-- **Posts and carousels**: up to 20 photos and videos, drag to reorder, aspect presets (original, 1:1, 4:5, 16:9) with fill or blurred fit.
-- **Reels**: Instagram music credited by name on the Reel, cover-frame picker, "also show in grid".
-- **People tags** dragged directly on the photo, **collaborators** (Collab invites), **location** search, hide like counts, turn off comments.
-- **Caption tools**: live character / hashtag / mention limits and a **hashtag analyzer** (post counts, restricted tags).
-- **Scheduling with Instagram's own scheduler**: the post is published by Instagram at the chosen time, even with the computer off. No third-party server.
-- **Story viewers**: every viewer of each active story, filter by name, export to CSV.
-- Everything runs through the signed-in web session, the same requests Instagram's web app makes.
-
-### How the AI works
-
-SocialMod has two independent AI layers.
-
-**1. On-device models (no account, no uploads).** These run locally in an offscreen
-document via **onnxruntime-web** with WebGPU (CPU fallback). Models are downloaded once
-from the Filters tab and cached; nothing is sent anywhere.
-- *Music removal* — an HTDemucs source-separation model splits the audio into stems and
-  plays the vocal stem back in sync with the video.
-- *Content shield* — a person detector (D-FINE) finds people, and a CLIP vision model
-  compares each person crop against a prompt ensemble (woman / hijab / niqab / abaya /
-  from behind / drawing / man / mannequin…) to decide what to cover, region by region.
-- *Music detection* — YAMNet classifies 0.96 s audio windows as music vs. speech.
-
-**2. Cloud providers you connect (accounts, not keys).** Requests go from the background
-service worker **directly** to the provider you chose — there is no SocialMod server.
-- Providers: **ChatGPT** (your plan, via OpenAI's official plan-usage program and a tiny
-  local companion), **OpenRouter** (Claude, Gemini, GPT, free models), **Google Gemini**
-  (free key or Google sign-in), a **custom OpenAI-compatible endpoint**, or Chrome's
-  **built-in on-device model**.
-- An **Auto router** scores each connected provider per task: *watch the whole video with
-  sound* prefers Gemini/OpenRouter-Google; *transcription* prefers audio-capable models;
-  *web-sourced answers* prefer providers with search grounding; plain text falls back
-  across all of them.
-- The video itself is handed to models that accept video; others receive sampled frames.
-  Speech is extracted (Instagram captions when present, otherwise on-device audio
-  extraction → a speech-capable provider), then fact-checked with **cited links**.
-
-## Architecture
-
-Four isolated execution contexts keep the host site fast and the design safe:
-
-| Context | File | Role |
-| :--- | :--- | :--- |
-| MAIN interceptor | `src/entrypoints/interceptor.ts` | At `document_start`, reads *clones* of `fetch`/XHR responses — never issues extra requests to the platform. |
-| ISOLATED content | `src/entrypoints/content.ts` | Mounts all UI inside Shadow DOM, wires the player, filters, tools, and routes per platform. |
-| Service worker | `src/entrypoints/background.ts` | Network rules (declarativeNetRequest), downloads, AI requests (keys never leave it), and OAuth. |
-| Offscreen | `src/offscreen/offscreen.ts` | Runs the on-device ML models (WebGPU/WASM). |
-
-The popup (`src/popup/`) is the settings UI; `src/core/platform.ts` adapts behavior per site
-so new platforms can be added without touching the rest.
-
-## How it was built
-
-SocialMod was built iteratively, **pair-programmed with AI coding assistants** (Anthropic's
-Claude Code driving the implementation), with every change type-checked (`tsc`), bundled
-with esbuild, and the settings UI verified for WCAG-AA contrast on each edit. The on-device
-models were validated with real inference runs before shipping, and features were tested on a
-live browser against the real sites. Where a capability only existed in the mobile apps, the
-behavior was studied through static and on-device analysis to reproduce it safely from the
-user's own web session — see the project notes for the approach and its honest limits.
-
-## Privacy & extras
-- **Ghost mode** for story and DM seen-receipts, **hide sponsored & suggested posts**, **focus mode** (hide Reels/Explore), **Reels passcode lock**, **quiet hours**.
-- **DM tools**: download voice messages, local-only nicknames, local-only custom chat background.
-- **Confirm before** like/follow/call, **inline insights** under posts, **profile tools** (copy name/bio, export followers), **comment search**.
-- **Native themes** (AMOLED, Tokyo Night, Midnight, Warm Dusk, Rose Quartz) + custom CSS.
-- Bilingual UI (Arabic RTL / English LTR), live **Status** tab showing which features are actually firing.
-
-## Supported platforms
-
-| Platform | Player | Shortcuts | Download | AI | Instagram-only features |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| Instagram | ✔ | always | ✔ | ✔ | ghost mode, story composer, filters, themes |
-| X (Twitter) | ✔ | on hover | ✔ | ✔ | — |
-| Facebook | ✔ | on hover | ✔ | ✔ | — |
-| YouTube | capsule only | off | — | ✔ | — |
-| TikTok | ✔ | on hover | ✔ | ✔ | — |
-
-<div align="center">
-<img src="screenshots/filters.png" width="220" alt="Filters"/>
-<img src="screenshots/tools.png" width="220" alt="Tools"/>
-<img src="screenshots/status.png" width="220" alt="Status"/>
-</div>
-
-## Install
-
-**From source (recommended):**
+**From source:**
 
 ```bash
+git clone https://github.com/MRK0x/SocialMod.git
+cd SocialMod
 npm install
-npm run build      # outputs the loadable extension into dist/
+npm run build        # the loadable extension is written to dist/
 ```
 
 Then in your browser:
 
 1. Open `chrome://extensions` (or `edge://extensions`).
-2. Enable **Developer mode**.
-3. Click **Load unpacked** and select the `dist/` folder.
-4. Open a supported site and refresh.
+2. Turn on **Developer mode**.
+3. Click **Load unpacked** and choose the `dist/` folder.
+4. Open instagram.com and refresh.
 
-> The on-device models (music removal ~166 MB, content shield ~65–100 MB) are **not** bundled — download them once from the extension's **Filters** tab. They then run offline.
+> The on-device models (music removal ~166 MB, content shield ~65–100 MB) are **not** bundled. Download them once from the **Filters** tab.
 
-## AI agents (MCP)
+---
 
-SocialMod ships a local **MCP server** so Claude Code, Codex, Cursor or Claude Desktop can work inside your own logged-in Instagram, on any account type (personal, creator, business).
+## 🧭 How to use
 
-```
-AI agent ──stdio (MCP)──▶ socialmod-mcp ──ws://127.0.0.1:48390──▶ SocialMod extension ──▶ Instagram (your session)
-```
-
-**Install**
-
-```sh
-cd companion/socialmod-mcp && npm install
-claude mcp add socialmod -- node /absolute/path/to/companion/socialmod-mcp/index.mjs
-# Codex: codex mcp add socialmod -- node /absolute/path/to/companion/socialmod-mcp/index.mjs
-```
-
-Then pair the browser once: run `node companion/socialmod-mcp/index.mjs --pair`, paste the code in SocialMod settings → **Tools** → **Pairing code**, and turn on **Connect AI agents**. The status line turns to *Connected*.
-
-**Tools (23)**
-
-| Group | Tools |
+| I want to… | Do this |
 |---|---|
-| Account & profiles | `account_info`, `profile_get`, `posts_list`, `saved_list`, `search` (users, places, hashtag posts) |
-| Audience | `followers_list`, `audience_scan` → `audience_report` (who unfollowed you, new followers, not following back, fans; CSV export), `friendship_status`, `follow_requests_list` |
-| Stories | `my_stories`, `story_viewers` |
-| Publishing | `publish_post` (photo or carousel up to 20, tags, collaborators, location, scheduling), `publish_reel` (Instagram music, cover, scheduling), `publish_story` (close friends, link sticker) |
-| Helpers | `music_search`, `location_search`, `hashtag_info`, `notifications_list` |
-| Messages | `dm_inbox`, `dm_thread` |
-| Downloads | `media_download`, `profile_download` (original quality, to `Downloads/SocialMod/`) |
+| **Post a story with music** | Click **+** → **Story** → pick a photo or video → 🎵 → choose a song (or *From computer*) → pick the start or a highlight → **Your story** / **Close friends** → **Share**. |
+| **Add stickers** | In the story editor click the sticker icon → poll, question, countdown, quiz, slider, mention, hashtag, location, link. Click a sticker again to edit it. |
+| **Publish a carousel** | **+** → **Post / Carousel** → drop up to 20 files → drag to reorder → choose aspect → write the caption → **Share**. |
+| **Tag people** | In the post composer open **Tag people**, search an account, then drag its tag on the photo. |
+| **Publish a reel with music** | **+** → **Reel** → drop the video → pick a song under **Music** → slide to choose the cover → **Share**. |
+| **Schedule** | Tick **Schedule**, pick a date and time (at least 15 minutes ahead) → **Schedule**. Instagram publishes it. |
+| **Check hashtags** | Write them in the caption → **Analyze hashtags**. Huge tags are shown in orange, restricted ones in red. |
+| **See story viewers** | **+** → **Story viewers** → pick a story → filter or **Export CSV**. |
+| **Let my AI agent do it** | Follow [AI agents (MCP)](#-ai-agents-mcp), then ask in plain language. |
+| **Change language or theme** | Click the extension icon (or the side handle on the page) → Arabic / English, themes in **Look**. |
 
-Media for publishing are local file paths or http(s) URLs. Calls are queued at a human pace per account (`instant: true` skips it when you explicitly ask).
+---
 
-**Privacy and safety:** the server binds `127.0.0.1` only and accepts connections solely from the SocialMod extension's id. Server and extension prove to each other that they hold the pairing code (HMAC challenge both ways) before any call, so another local program can impersonate neither. Media arguments must be real photo/video files (extension and file signature checked) or public http(s) URLs; local, private and link-local addresses are refused. Tool descriptions shown to the agent come only from the server's bundled list. It never sees your password or cookies; Instagram traffic is your browser's own. Nothing is sent to any third-party server. Options: `SOCIALMOD_MCP_PORT` (default `48390`), `SOCIALMOD_EXTENSION_IDS`, `SOCIALMOD_MCP_HOME` (pairing code location, default `~/.socialmod`).
+## 🛠 Develop & extend
 
-## AI setup (optional, no key required)
-
-Open the extension → **AI** tab:
-
-- **ChatGPT** — Sign in to use your ChatGPT plan through OpenAI's official plan-usage program (runs via the small local companion in [`companion/chatgpt-bridge/`](companion/chatgpt-bridge/)).
-- **OpenRouter** — one sign-in gives you Claude, Gemini, GPT and free models.
-- **Google Gemini** — free; sign in with Google or paste a free AI Studio key.
-- **On-device (Chrome)** — no account; uses Chrome's built-in model where available.
-- **Custom endpoint** — any OpenAI-compatible server (LiteLLM, Ollama, vLLM…).
-
-Keys (when used) are stored only in `chrome.storage.local` and never synced.
-
-## Build & develop
+SocialMod is open for development: fork it, add features, add platforms, add MCP tools.
 
 ```bash
-npm run typecheck   # strict TypeScript check
-npm run build       # production bundle into dist/
+npm run typecheck    # strict TypeScript
+npm run build        # bundle into dist/ (also refreshes the MCP tool snapshot)
 ```
 
-Entry points: `interceptor` (MAIN world, passive response reading), `content` (isolated world + UI), `background` (service worker: network rules, downloads, AI requests, OAuth), `offscreen` (on-device ML), `popup` (settings UI).
+### Code map
 
-## Privacy
+| Path | Role |
+|---|---|
+| `src/entrypoints/interceptor.ts` | MAIN world, `document_start`: reads *clones* of responses the site already loads. |
+| `src/entrypoints/content.ts` | Isolated world: mounts all UI in Shadow DOM and starts modules per platform. |
+| `src/entrypoints/background.ts` | Service worker: network rules, downloads, AI requests, OAuth, MCP bridge. |
+| `src/offscreen/` | On-device ML (WebGPU / WASM). |
+| `src/core/ig/web.ts` | **IgWeb**: the Instagram web client (tokens, uploads, publishing, music, places, DMs, followers). |
+| `src/ui/creator-studio.ts` | Creator Studio (posts, carousels, reels, viewers). |
+| `src/ui/story-composer.ts`, `src/ui/story-editor/` | Story composer, editor model, recorder. |
+| `src/mcp/tools.json` | MCP tool definitions, the **single source of truth** for the extension and the server. |
+| `src/mcp/handlers.ts` | Tool implementations (run in the Instagram tab). |
+| `src/mcp/bridge-bg.ts` | Extension side of the bridge: pairing, pacing queue, background jobs, downloads. |
+| `companion/socialmod-mcp/` | The MCP server (Node ≥ 20). |
+| `src/core/platform.ts` | Per-site behavior, so new platforms can be added without touching the rest. |
+| `src/popup/` | Settings UI (Arabic RTL / English LTR). |
 
-- Processing happens **in your browser**. The passive interceptor only reads *clones* of responses the site already sends — it never issues extra requests to the platform.
-- On-device models analyze audio/images locally; **no media is uploaded**.
-- AI requests go directly from your browser to the official provider you chose. No analytics, no middle server.
+### Add an MCP tool in three steps
 
-## Disclaimer
+1. **Describe it** in `src/mcp/tools.json`: `name`, `risk` (`read` or `write`), `description`, `inputSchema`.
+2. **Implement it** in `src/mcp/handlers.ts` by adding a function to `TOOLS`. Use `IgWeb` for Instagram calls, so you get the session, tokens and safe JSON parsing.
+3. **Build** (`npm run build`). The server picks up the new tool automatically, and agents see it after the browser reconnects.
 
-SocialMod is an independent, educational project. It is not affiliated with, endorsed by, or sponsored by Instagram, Meta, or any platform it runs on. Use it on your own account, at your own risk, and in accordance with each platform's terms. Features that rely on a platform's private layout or endpoints may break when the platform changes.
+### Guidelines
 
-## License
+- Reuse what Instagram's own web app does: same-origin requests, the signed-in session, human pacing. Never collect or forward credentials.
+- Keep UI inside Shadow DOM, and keep it bilingual with RTL support.
+- Run `npm run typecheck` before opening a pull request, and test on a real browser.
+
+---
+
+## 🗺 Roadmap
+
+- **🧠 Analytics + AI skills (coming next).** Account and content analytics (growth, best posting times, top content, audience insights) together with ready-made **AI skills**: packaged workflows your AI uses directly, such as content planning, caption and hashtag strategy, audience cleanup and reporting. They will work **fully integrated with your own AI**, through the MCP server and the providers you connect, or **you can add and customize them yourself**.
+- **Messages**: sending DMs, quick replies and templates from the web and via MCP.
+- **Engagement tools**: likes, comments, follow/unfollow via MCP.
+- **Notes**, highlights management and multi-account switching.
+- More platforms, built on the same `platform.ts` adapter.
+
+Ideas and pull requests are welcome.
+
+---
+
+## 🌐 Supported platforms
+
+| Platform | Player | Shortcuts | Download | AI | Creator tools & MCP |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Instagram | ✔ | always | ✔ | ✔ | ✔ |
+| X (Twitter) | ✔ | on hover | ✔ | ✔ | — |
+| Facebook | ✔ | on hover | ✔ | ✔ | — |
+| YouTube | capsule only | off | — | ✔ | — |
+| TikTok | ✔ | on hover | ✔ | ✔ | — |
+
+---
+
+## 🔒 Privacy
+
+- Processing happens **in your browser**. The interceptor only reads *clones* of responses the site already sends.
+- On-device models analyze audio and images locally. **No media is uploaded.**
+- Creator tools and MCP calls use **your own session**. Nothing is proxied, and no credentials are stored outside the browser.
+- AI requests go directly to the provider you chose. No analytics and no middle server.
+
+## ⚠️ Disclaimer
+
+SocialMod is an independent, educational project. It is not affiliated with, endorsed by, or sponsored by Instagram, Meta, or any platform it runs on. Use it on your own account, at your own risk, and according to each platform's terms. Features that rely on a platform's private layout or endpoints may break when the platform changes.
+
+## 📄 License
 
 [MIT](LICENSE)
 
-## Credits
+## 🙏 Credits
 
-- Created and maintained by MRK0x.
-- Built with AI pair-programming (Claude Code and Google Gemini).
-
-## Credits
-
-- Created and maintained by MRK0x.
-- Built with AI pair-programming (Claude Code and Google Gemini).
-
-> Also built with OpenAI Codex.
+- Created and maintained by **MRK0x**.
+- Built with AI pair-programming: Claude Code, OpenAI Codex and Google Gemini.
