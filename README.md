@@ -180,7 +180,7 @@ claude mcp add socialmod -- node /absolute/path/to/companion/socialmod-mcp/index
 # Codex: codex mcp add socialmod -- node /absolute/path/to/companion/socialmod-mcp/index.mjs
 ```
 
-Then in Chrome open SocialMod settings → **Tools** → **Connect AI agents**. The status line turns to *Connected*.
+Then pair the browser once: run `node companion/socialmod-mcp/index.mjs --pair`, paste the code in SocialMod settings → **Tools** → **Pairing code**, and turn on **Connect AI agents**. The status line turns to *Connected*.
 
 **Tools (23)**
 
@@ -196,7 +196,7 @@ Then in Chrome open SocialMod settings → **Tools** → **Connect AI agents**. 
 
 Media for publishing are local file paths or http(s) URLs. Calls are queued at a human pace per account (`instant: true` skips it when you explicitly ask).
 
-**Privacy and safety:** the server binds `127.0.0.1` only and accepts connections solely from the SocialMod extension's id. It never sees your password or cookies; Instagram traffic is your browser's own. Nothing is sent to any third-party server. Options: `SOCIALMOD_MCP_PORT` (default `48390`), `SOCIALMOD_EXTENSION_IDS`.
+**Privacy and safety:** the server binds `127.0.0.1` only and accepts connections solely from the SocialMod extension's id. Server and extension prove to each other that they hold the pairing code (HMAC challenge both ways) before any call, so another local program can impersonate neither. Media arguments must be real photo/video files (extension and file signature checked) or public http(s) URLs; local, private and link-local addresses are refused. Tool descriptions shown to the agent come only from the server's bundled list. It never sees your password or cookies; Instagram traffic is your browser's own. Nothing is sent to any third-party server. Options: `SOCIALMOD_MCP_PORT` (default `48390`), `SOCIALMOD_EXTENSION_IDS`, `SOCIALMOD_MCP_HOME` (pairing code location, default `~/.socialmod`).
 
 ## AI setup (optional, no key required)
 

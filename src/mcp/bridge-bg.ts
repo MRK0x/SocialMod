@@ -22,6 +22,16 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let pingTimer: ReturnType<typeof setInterval> | null = null;
 let lastIgCall = 0;
 let queue: Promise<unknown> = Promise.resolve();
+/** True only after the server proved it holds the pairing code */
+let verified = false;
+let myNonce = '';
+
+async function hmac(label: string, nonce: string): Promise<string> {
+  const { mcpToken } = await chrome.storage.local.get('mcpToken');
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(mcpToken || '')), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${label}:${nonce}`)));
+  return Array.from(sig, (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 const risk = new Map((TOOLS as ToolDef[]).map((t) => [t.name, t.risk]));
 
@@ -60,32 +70,54 @@ async function connect(): Promise<void> {
     return scheduleRetry();
   }
   ws = sock;
-  sock.onopen = async () => {
-    send({
-      type: 'hello',
-      protocol: MCP_PROTOCOL,
-      client: 'socialmod',
-      version: chrome.runtime.getManifest().version,
-      instance: await instanceId(),
-      tools: TOOLS,
-    });
+  verified = false;
+  sock.onopen = () => {
     pingTimer = setInterval(() => send({ type: 'ping', at: Date.now() }), 20_000);
   };
-  sock.onmessage = (ev) => {
+  sock.onmessage = async (ev) => {
     let f: Frame;
     try {
       f = JSON.parse(String(ev.data));
     } catch {
       return;
     }
-    if (f.type === 'welcome') setStatus('connected', { port: p, server: f.server, user: f.user });
-    else if (f.type === 'call') handleCall(f);
-    else if (f.type === 'error') setStatus('error', { error: f.message, port: p });
+    if (f.type === 'challenge') {
+      const { mcpToken } = await chrome.storage.local.get('mcpToken');
+      if (!mcpToken) {
+        await setStatus('error', { port: p, error: 'pairing code missing' });
+        enabled = false; // wait for the user to paste the code
+        return sock.close();
+      }
+      myNonce = crypto.randomUUID().replace(/-/g, '');
+      send({
+        type: 'hello',
+        protocol: MCP_PROTOCOL,
+        client: 'socialmod',
+        version: chrome.runtime.getManifest().version,
+        instance: await instanceId(),
+        tools: (TOOLS as ToolDef[]).map((t) => ({ name: t.name })),
+        nonce: myNonce,
+        mac: await hmac('ext', String(f.nonce)),
+      });
+    } else if (f.type === 'welcome') {
+      // Mutual auth: the server must prove it holds the same pairing code
+      if (f.mac !== (await hmac('srv', myNonce))) {
+        await setStatus('error', { port: p, error: 'server failed the pairing check' });
+        return sock.close();
+      }
+      verified = true;
+      setStatus('connected', { port: p, server: f.server });
+    } else if (f.type === 'call') {
+      if (verified) handleCall(f);
+    } else if (f.type === 'error') {
+      setStatus('error', { error: f.message, port: p });
+    }
   };
   sock.onclose = () => {
     if (pingTimer) clearInterval(pingTimer);
     pingTimer = null;
     ws = null;
+    verified = false;
     if (enabled) {
       setStatus('connecting', { port: p, note: 'waiting for the SocialMod MCP server' });
       scheduleRetry();
@@ -127,7 +159,7 @@ async function applySetting(): Promise<void> {
 export function startMcpBridge(): void {
   applySetting();
   chrome.storage.onChanged.addListener((changes, area) => {
-    if ((area === 'sync' && changes.mcpBridge) || (area === 'local' && changes.mcpPort)) {
+    if ((area === 'sync' && changes.mcpBridge) || (area === 'local' && (changes.mcpPort || changes.mcpToken))) {
       disconnect();
       applySetting();
     }

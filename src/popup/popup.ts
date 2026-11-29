@@ -303,6 +303,8 @@ const UI_COPY = {
     mcpWaiting: 'بانتظار خادم SocialMod MCP على المنفذ',
     mcpOn: 'متصل ✓',
     mcpErr: 'خطأ:',
+    tMcpCode: 'رمز الربط',
+    dMcpCode: 'شغّل الأمر node index.mjs --pair داخل companion/socialmod-mcp والصق الرمز هنا.',
     btnPostStory: 'نشر ستوري الآن',
     storyOpened: 'تم فتح نافذة النشر في صفحة إنستقرام',
     storyNotIg: 'افتح instagram.com في التبويب الحالي أولاً',
@@ -618,6 +620,8 @@ const UI_COPY = {
     mcpWaiting: 'Waiting for the SocialMod MCP server on port',
     mcpOn: 'Connected ✓',
     mcpErr: 'Error:',
+    tMcpCode: 'Pairing code',
+    dMcpCode: 'Run node index.mjs --pair in companion/socialmod-mcp and paste the code here.',
     btnPostStory: 'Post a story now',
     storyOpened: 'The story composer is open on the Instagram page',
     storyNotIg: 'Open instagram.com in the current tab first',
@@ -693,6 +697,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     el.classList.toggle('ok', state === 'connected');
   };
   paintMcp();
+  const tokenInput = document.getElementById('mcp-token') as HTMLInputElement | null;
+  if (tokenInput) {
+    chrome.storage.local.get('mcpToken').then(({ mcpToken }) => (tokenInput.value = String(mcpToken || '')));
+    tokenInput.addEventListener('change', () => chrome.storage.local.set({ mcpToken: tokenInput.value.trim() }));
+  }
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area === 'local' && ch.mcpStatus) paintMcp();
   });
