@@ -257,8 +257,10 @@ function pinnedLookup(hostname, options, cb) {
 }
 
 /** Public http(s) GET with the size cap, re-validated on every redirect. */
-function safeFetch(url, hops = 0) {
+function safeFetch(url, hops = 0, deadline = Date.now() + 120_000) {
   return new Promise((resolve, reject) => {
+    const left = deadline - Date.now();
+    if (left <= 0) return reject(new Error('Download timed out.'));
     let u;
     try {
       u = new URL(url);
@@ -269,12 +271,12 @@ function safeFetch(url, hops = 0) {
     const host = u.hostname.replace(/^\[|\]$/g, '');
     if (net.isIP(host) && !allowedIp(host)) return reject(new Error(`Refused a private or local address: ${host}`));
     const lib = u.protocol === 'https:' ? https : http;
-    const req = lib.get(u, { lookup: pinnedLookup, timeout: 120_000, headers: { 'user-agent': 'socialmod-mcp' } }, (res) => {
+    const req = lib.get(u, { lookup: pinnedLookup, timeout: 30_000, signal: AbortSignal.timeout(left), headers: { 'user-agent': 'socialmod-mcp' } }, (res) => {
       const loc = res.headers.location;
       if (res.statusCode >= 300 && res.statusCode < 400 && loc) {
         res.resume();
         if (hops >= 5) return reject(new Error('Too many redirects.'));
-        return resolve(safeFetch(new URL(loc, u).toString(), hops + 1));
+        return resolve(safeFetch(new URL(loc, u).toString(), hops + 1, deadline));
       }
       if (res.statusCode !== 200) {
         res.resume();
@@ -291,10 +293,10 @@ function safeFetch(url, hops = 0) {
         chunks.push(c);
       });
       res.on('end', () => resolve({ buf: Buffer.concat(chunks), type: String(res.headers['content-type'] || ''), url: u }));
-      res.on('error', reject);
+      res.on('error', (e) => reject(e?.name === 'AbortError' || e?.code === 'ABORT_ERR' ? new Error('Download timed out.') : e));
     });
     req.on('timeout', () => req.destroy(new Error('Download timed out.')));
-    req.on('error', reject);
+    req.on('error', (e) => reject(e?.name === 'AbortError' || e?.code === 'ABORT_ERR' ? new Error('Download timed out.') : e));
   });
 }
 
