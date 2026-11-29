@@ -15,6 +15,8 @@ import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import http from 'node:http';
+import https from 'node:https';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -55,7 +57,12 @@ function pairingToken() {
 }
 const TOKEN = pairingToken();
 const mac = (label, nonce) => crypto.createHmac('sha256', TOKEN).update(`${label}:${nonce}`).digest('hex');
-const sameMac = (a, b) => typeof a === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const sameMac = (a, b) => {
+  if (typeof a !== 'string' || !/^[0-9a-f]{64}$/.test(a)) return false;
+  const A = Buffer.from(a, 'hex');
+  const B = Buffer.from(b, 'hex');
+  return A.length === B.length && crypto.timingSafeEqual(A, B);
+};
 const SNAPSHOT = JSON.parse(readFileSync(path.join(here, 'tools.json'), 'utf8'));
 
 const log = (...a) => process.stderr.write(`[socialmod-mcp] ${a.join(' ')}\n`);
@@ -102,12 +109,21 @@ wss.on('connection', (ws) => {
   ws.send(JSON.stringify({ type: 'challenge', nonce: challenge, protocol: PROTOCOL }));
   const authTimer = setTimeout(() => !authed && ws.close(), 10_000);
   ws.on('message', (data) => {
+    try {
+      onFrame(data);
+    } catch (e) {
+      log(`bad frame: ${e?.message || e}`);
+      ws.close();
+    }
+  });
+  const onFrame = (data) => {
     let f;
     try {
       f = JSON.parse(String(data));
     } catch {
       return;
     }
+    if (!f || typeof f !== 'object') return;
     if (f.type === 'hello') {
       if (!sameMac(f.mac, mac('ext', challenge)) || typeof f.nonce !== 'string' || f.nonce.length < 16) {
         ws.send(JSON.stringify({ type: 'error', message: 'Pairing code mismatch. Run `node index.mjs --pair` and paste the code in SocialMod settings.' }));
@@ -132,9 +148,9 @@ wss.on('connection', (ws) => {
       const p = pending.get(f.id);
       pending.delete(f.id);
       clearTimeout(p.timer);
-      f.ok ? p.resolve(f.result) : p.reject(new Error(f.error || 'Failed'));
+      f.ok ? p.resolve(f.result) : p.reject(new Error(String(f.error || 'Failed')));
     }
-  });
+  };
   ws.on('close', () => {
     clearTimeout(authTimer);
     if (!instance) return;
@@ -206,29 +222,80 @@ function sniff(buf) {
   return null;
 }
 
-function privateIp(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
-  }
-  const v = ip.toLowerCase();
-  if (v.startsWith('::ffff:')) return privateIp(v.slice(7));
-  return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe8') || v.startsWith('fe9') || v.startsWith('fea') || v.startsWith('feb');
+// Only global unicast is allowed: everything local, private, reserved or
+// translation (IPv4-compatible, NAT64, 6to4…) is denied; IPv4-mapped forms are matched by the
+// IPv4 rules (BlockList maps them). BlockList parses
+// addresses itself, so every textual form (hex, compressed, mapped) is covered.
+const DENY = new net.BlockList();
+for (const [a, p] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
+  ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24],
+  ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
+]) DENY.addSubnet(a, p, 'ipv4');
+for (const [a, p] of [
+  ['::', 96], ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['100::', 64], ['2001::', 23], ['2001:db8::', 32],
+  ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8],
+]) DENY.addSubnet(a, p, 'ipv6');
+
+function allowedIp(ip) {
+  const family = net.isIP(ip);
+  if (!family) return false;
+  return !DENY.check(ip, family === 6 ? 'ipv6' : 'ipv4');
 }
 
-/** Public http(s) only, re-checked on every redirect (no loopback / LAN / link-local). */
-async function safeFetch(url, hops = 0) {
-  const u = new URL(url);
-  if (!/^https?:$/.test(u.protocol)) throw new Error('Only http(s) URLs are accepted.');
-  const host = u.hostname.replace(/^\[|\]$/g, '');
-  const addrs = net.isIP(host) ? [{ address: host }] : await dns.lookup(host, { all: true });
-  if (!addrs.length || addrs.some((a) => privateIp(a.address))) throw new Error(`Refused a private or local address: ${u.hostname}`);
-  const res = await fetch(u, { redirect: 'manual', signal: AbortSignal.timeout(120_000) });
-  if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
-    if (hops >= 5) throw new Error('Too many redirects.');
-    return safeFetch(new URL(res.headers.get('location'), u).toString(), hops + 1);
-  }
-  return res;
+/** DNS lookup used at connect time: the address actually dialed is the one checked (no rebinding window). */
+function pinnedLookup(hostname, options, cb) {
+  dns
+    .lookup(hostname, { all: true, verbatim: true })
+    .then((addrs) => {
+      const ok = addrs.filter((x) => allowedIp(x.address));
+      if (!ok.length || ok.length !== addrs.length) return cb(new Error(`Refused a private or local address: ${hostname}`));
+      if (options?.all) return cb(null, ok);
+      cb(null, ok[0].address, ok[0].family);
+    })
+    .catch((e) => cb(e));
+}
+
+/** Public http(s) GET with the size cap, re-validated on every redirect. */
+function safeFetch(url, hops = 0) {
+  return new Promise((resolve, reject) => {
+    let u;
+    try {
+      u = new URL(url);
+    } catch {
+      return reject(new Error('Invalid URL.'));
+    }
+    if (!/^https?:$/.test(u.protocol)) return reject(new Error('Only http(s) URLs are accepted.'));
+    const host = u.hostname.replace(/^\[|\]$/g, '');
+    if (net.isIP(host) && !allowedIp(host)) return reject(new Error(`Refused a private or local address: ${host}`));
+    const lib = u.protocol === 'https:' ? https : http;
+    const req = lib.get(u, { lookup: pinnedLookup, timeout: 120_000, headers: { 'user-agent': 'socialmod-mcp' } }, (res) => {
+      const loc = res.headers.location;
+      if (res.statusCode >= 300 && res.statusCode < 400 && loc) {
+        res.resume();
+        if (hops >= 5) return reject(new Error('Too many redirects.'));
+        return resolve(safeFetch(new URL(loc, u).toString(), hops + 1));
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        return reject(new Error(`Download failed (${res.statusCode}): ${url}`));
+      }
+      const chunks = [];
+      let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size > MAX_FILE) {
+          req.destroy(new Error(`File too large (max 100 MB): ${url}`));
+          return;
+        }
+        chunks.push(c);
+      });
+      res.on('end', () => resolve({ buf: Buffer.concat(chunks), type: String(res.headers['content-type'] || ''), url: u }));
+      res.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('Download timed out.')));
+    req.on('error', reject);
+  });
 }
 
 async function loadAsset(ref, budget) {
@@ -239,10 +306,9 @@ async function loadAsset(ref, budget) {
   let mime;
   if (/^https?:\/\//i.test(ref)) {
     const res = await safeFetch(ref);
-    if (!res.ok) throw new Error(`Download failed (${res.status}): ${ref}`);
-    buf = Buffer.from(await res.arrayBuffer());
-    name = decodeURIComponent(new URL(ref).pathname.split('/').pop() || 'media');
-    mime = (res.headers.get('content-type') || '').split(';')[0];
+    buf = res.buf;
+    name = decodeURIComponent(res.url.pathname.split('/').pop() || 'media');
+    mime = res.type.split(';')[0];
   } else {
     const file = await fs.realpath(localPath(ref)).catch(() => null);
     if (!file) throw new Error(`File not found: ${ref}`);
