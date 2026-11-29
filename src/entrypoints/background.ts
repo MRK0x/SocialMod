@@ -5,7 +5,6 @@ import {
   DEFAULT_AI_KEYS,
   TranscribeRequest,
   DEFAULT_SETTINGS,
-  STORY_UPLOAD_MARKER,
   UserSettings,
 } from '../types';
 import { AiEngine, EngineContext } from '../core/ai-engine';
@@ -28,12 +27,6 @@ registerChatGptAuth();
 /**
  * Background Service Worker (Manifest V3)
  */
-
-// Instagram's mobile-web story flow is the one that accepts configure_to_story.
-// Only requests the extension's own story uploader tags with this marker get the
-// mobile User-Agent; normal desktop browsing and desktop feed uploads are untouched.
-const MOBILE_UA =
-  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
 
 const RULE_GHOST_STORY = 1001;
 const RULE_GHOST_DM_ACTIVITY = 1002;
@@ -134,21 +127,8 @@ async function updateDeclarativeRules(): Promise<void> {
     );
   }
 
-  rulesToAdd.push({
-    id: RULE_STORY_UA,
-    priority: 2,
-    action: {
-      type: chrome.declarativeNetRequest.RuleActionType.MODIFY_HEADERS,
-      requestHeaders: [
-        {
-          header: 'user-agent',
-          operation: chrome.declarativeNetRequest.HeaderOperation.SET,
-          value: MOBILE_UA,
-        },
-      ],
-    },
-    condition: { urlFilter: STORY_UPLOAD_MARKER, requestDomains: ['instagram.com'], resourceTypes: XHR_TYPES },
-  });
+  // RULE_STORY_UA (mobile UA for story uploads) is retired: the web session publishes
+  // stories directly. It stays in rulesToRemove so old installs drop it.
 
   await chrome.declarativeNetRequest.updateDynamicRules({
     removeRuleIds: rulesToRemove,

@@ -810,7 +810,6 @@ export function interactiveKinds(scene: Scene): string[] {
 export function stickerFields(ctx: CanvasRenderingContext2D, scene: Scene): Record<string, string> {
   const groups: Record<string, any[]> = {};
   const ids: string[] = [];
-  const tapModels: any[] = [];
   const addId = (id: string) => {
     if (!ids.includes(id)) ids.push(id);
   };
@@ -829,16 +828,8 @@ export function stickerFields(ctx: CanvasRenderingContext2D, scene: Scene): Reco
         push('story_locations', { ...g, is_sticker: true, location_id: l.locationId });
         addId('location_sticker_vibrant');
       } else if (l.variant === 'link' && l.url) {
-        tapModels.push({
-          ...g,
-          type: 'story_link',
-          is_sticker: true,
-          selected_index: 0,
-          tap_state: 0,
-          link_type: 'web',
-          url: l.url,
-          tap_state_str_id: 'link_sticker_default',
-        });
+        // Same shape Instagram's web publisher sends (verified live)
+        push('story_link_stickers', { x: g.x, y: g.y, width: g.width, height: g.height, rotation: g.rotation, link_type: 'web', url: l.url });
         addId('link_sticker_default');
       }
       return;
@@ -917,7 +908,6 @@ export function stickerFields(ctx: CanvasRenderingContext2D, scene: Scene): Reco
 
   const fields: Record<string, string> = {};
   for (const [k, v] of Object.entries(groups)) fields[k] = JSON.stringify(v);
-  if (tapModels.length) fields.tap_models = JSON.stringify(tapModels);
   if (groups.story_polls) fields.internal_features = 'polling_sticker';
   if (ids.length) {
     fields.story_sticker_ids = ids.join(',');

@@ -2,6 +2,7 @@ import { SettingsManager } from '../core/settings';
 import { I18n } from '../core/i18n';
 import { MusicTrack, PlaceResult, StoryUploader, StoryUploadError, UploadProgress } from '../core/story-uploader';
 import { StoryEditor } from './story-editor/editor';
+import { CreatorStudio } from './creator-studio';
 import {
   BrushStyle,
   FILTERS,
@@ -182,7 +183,7 @@ export class StoryComposer {
     this.fab.className = 'fab';
     this.fab.type = 'button';
     this.fab.innerHTML = `<span class="fab-inner">${ICON.plus}</span><span class="tip"></span>`;
-    this.fab.addEventListener('click', () => this.open());
+    this.fab.addEventListener('click', () => CreatorStudio.toggleMenu(this.fab!, () => this.open()));
     this.shadow.appendChild(this.fab);
 
     (document.body || document.documentElement).appendChild(this.host);
@@ -1174,24 +1175,42 @@ export class StoryComposer {
 
   private static buildMusicSheet(body: HTMLElement): void {
     const c = this.c();
-    body.appendChild(this.el('div', 'note', c.musicExperimental));
     const row = this.el('form', 'search-row');
     const q = this.input(c.musicSearch);
     q.classList.add('search');
     const go = this.button('pill-btn primary small', c.musicSearchBtn, () => {});
     go.type = 'submit';
     row.append(q, go);
+    const tabs = this.el('div', 'music-tabs');
+    const forYou = this.button('fchip on', c.musicForYou, () => browse());
+    const own = this.button('fchip', c.musicOwn, () => this.pickOwnAudio(body));
+    tabs.append(forYou, own);
     const status = this.el('div', 'muted');
     const results = this.el('div', 'results');
-    body.append(row, status, results);
+    const more = this.button('pill-btn small more-btn hidden', c.musicMore, () => browse(true));
+    body.append(row, tabs, status, results, more);
 
-    const render = async (loader: Promise<MusicTrack[]>, searching: string) => {
-      status.textContent = searching;
-      results.replaceChildren();
+    const pick = async (t: MusicTrack) => {
+      status.textContent = c.musicLoading;
+      try {
+        const full = await StoryUploader.resolveTrack(t);
+        this.buildTrackConfig(body, full);
+      } catch (err: any) {
+        status.textContent = '';
+        // The preview still works as a fallback
+        if (t.audioUrl) this.buildTrackConfig(body, t);
+        else this.showToast(err?.message || String(err));
+      }
+    };
+
+    const render = async (loader: Promise<MusicTrack[]>, append = false) => {
+      status.textContent = c.musicSearching;
+      if (!append) results.replaceChildren();
+      more.classList.add('hidden');
       try {
         const tracks = await loader;
-        status.textContent = tracks.length ? '' : c.musicNone;
-        for (const t of tracks) results.appendChild(this.trackRow(t, () => this.buildTrackConfig(body, t)));
+        status.textContent = tracks.length || append ? '' : c.musicNone;
+        for (const t of tracks) results.appendChild(this.trackRow(t, () => pick(t), true));
       } catch (err: any) {
         status.textContent = '';
         const box = this.el('div', 'error');
@@ -1199,20 +1218,67 @@ export class StoryComposer {
         results.appendChild(box);
       }
     };
+    const browse = async (append = false) => {
+      forYou.classList.add('on');
+      await render(StoryUploader.browseMusic(append), append);
+      more.classList.toggle('hidden', !StoryUploader.canBrowseMore());
+    };
 
     row.addEventListener('submit', (e) => {
       e.preventDefault();
       const text = q.value.trim();
-      render(text ? StoryUploader.searchMusic(text) : StoryUploader.browseMusic(), c.musicSearching);
+      forYou.classList.toggle('on', !text);
+      if (text) render(StoryUploader.searchMusic(text));
+      else browse();
     });
 
     if (this.music) this.buildTrackConfig(body, this.music.track);
-    // Phone-like: show the default/trending music immediately, before any search
-    render(StoryUploader.browseMusic(), c.musicSearching);
-    requestAnimationFrame(() => q.focus());
+    else {
+      browse();
+      requestAnimationFrame(() => q.focus());
+    }
   }
 
-  private static trackRow(t: MusicTrack, onPick: () => void): HTMLElement {
+  /** Any audio file from the computer, burned into the story like a track. */
+  private static pickOwnAudio(body: HTMLElement): void {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'audio/*,video/mp4';
+    input.addEventListener('change', async () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      const url = URL.createObjectURL(f);
+      const a = new Audio();
+      a.preload = 'metadata';
+      a.src = url;
+      const dur = await new Promise<number>((res) => {
+        a.onloadedmetadata = () => res(a.duration || 0);
+        a.onerror = () => res(0);
+        setTimeout(() => res(a.duration || 0), 8000);
+      });
+      if (!dur) {
+        URL.revokeObjectURL(url);
+        return this.showToast(this.c().unsupported);
+      }
+      const name = f.name.replace(/\.[^.]+$/, '');
+      const t: MusicTrack = {
+        audioAssetId: '',
+        audioClusterId: '',
+        title: name,
+        artist: this.c().musicOwnLabel,
+        audioUrl: url,
+        durationMs: Math.round(dur * 1000),
+        highlightMs: 0,
+        full: true,
+        local: true,
+        ref: { id: '', clusterId: '', title: name, artist: '', durationMs: Math.round(dur * 1000) },
+      };
+      this.buildTrackConfig(body, t);
+    });
+    input.click();
+  }
+
+  private static trackRow(t: MusicTrack, onPick: () => void, withPlay = false): HTMLElement {
     const b = this.button('result track', '', onPick);
     const cover = this.el('span', 'cover');
     if (t.coverUrl) {
@@ -1225,6 +1291,25 @@ export class StoryComposer {
     const text = this.el('span', 'r-text');
     text.append(this.el('span', 'r-main', t.title), this.el('span', 'r-sub', t.artist));
     b.append(cover, text);
+    if (withPlay && t.audioUrl) {
+      const play = this.el('span', 'r-play');
+      play.innerHTML = ICON.play;
+      play.title = this.c().preview;
+      play.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const playing = this.sheetAudio && this.sheetAudio.dataset.id === t.audioAssetId;
+        this.stopSheetAudio();
+        this.overlay?.querySelectorAll('.r-play.on').forEach((x) => x.classList.remove('on'));
+        if (playing) return;
+        const a = new Audio(t.audioUrl);
+        a.dataset.id = t.audioAssetId;
+        a.play().catch(() => {});
+        a.onended = () => play.classList.remove('on');
+        this.sheetAudio = a;
+        play.classList.add('on');
+      });
+      b.appendChild(play);
+    }
     return b;
   }
 
@@ -1263,6 +1348,23 @@ export class StoryComposer {
     const sec = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
     const pct = (v: number) => `${Math.round(v * 100)}%`;
     range(c.musicStart, 0, Math.max(0, t.durationMs - 5000), 500, cur.startMs, sec, (v) => (cur.startMs = v));
+    if (t.highlightsMs && t.highlightsMs.length > 1) {
+      const hl = this.el('div', 'music-tabs');
+      hl.appendChild(this.el('span', 'muted', c.musicHighlights));
+      t.highlightsMs.slice(0, 4).forEach((ms, i) => {
+        hl.appendChild(
+          this.button('fchip', `${i + 1} · ${sec(ms)}`, () => {
+            cur.startMs = ms;
+            const r = body.querySelector<HTMLInputElement>('.range-row input');
+            if (r) {
+              r.value = String(ms);
+              r.dispatchEvent(new Event('input'));
+            }
+          })
+        );
+      });
+      body.appendChild(hl);
+    }
     if (!this.isVideo) range(c.musicLength, 5000, 15000, 1000, cur.lengthMs, sec, (v) => (cur.lengthMs = v));
     range(c.musicVolume, 0, 1, 0.05, cur.musicVolume, pct, (v) => (cur.musicVolume = v));
     if (this.isVideo) range(c.originalVolume, 0, 1, 0.05, cur.originalVolume, pct, (v) => (cur.originalVolume = v));
@@ -1474,15 +1576,10 @@ export class StoryComposer {
     const opts = {
       closeFriends: this.closeFriends,
       stickerFields: withStickers ? ed.stickerFields() : {},
-      extraFields: this.music
-        ? StoryUploader.musicFields(
-            this.music.track,
-            this.music.startMs,
-            this.isVideo ? this.previewDuration() * 1000 : this.music.lengthMs,
-            this.isVideo ? this.music.originalVolume : 0,
-            this.music.musicVolume
-          )
-        : {},
+      extraFields:
+        this.music && !this.music.track.local && withStickers
+          ? StoryUploader.musicFields(this.music.track, this.music.startMs, this.isVideo ? this.previewDuration() * 1000 : this.music.lengthMs)
+          : {},
       onProgress,
     };
 
@@ -1692,6 +1789,13 @@ export class StoryComposer {
       .results { display: flex; flex-direction: column; gap: 2px; }
       .result { display: flex; align-items: center; gap: 10px; padding: 8px; border: none; background: none; cursor: pointer; border-radius: 10px; text-align: start; }
       .result:hover { background: rgba(255,255,255,.07); }
+      .result.track .r-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+      .r-play { width: 34px; height: 34px; border-radius: 50%; flex: none; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,.1); transition: background .12s, transform .12s; }
+      .r-play:hover { background: rgba(255,255,255,.2); transform: scale(1.06); }
+      .r-play.on { background: linear-gradient(135deg,#f58529,#dd2a7b 55%,#8134af); }
+      .r-play svg { width: 14px; height: 14px; }
+      .music-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
+      .more-btn { align-self: center; margin: 6px auto 2px; display: block; }
       .result:not(.track) { flex-direction: column; align-items: flex-start; gap: 2px; }
       .r-text { display: flex; flex-direction: column; min-width: 0; }
       .r-main { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }

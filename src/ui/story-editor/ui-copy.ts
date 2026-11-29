@@ -2,7 +2,7 @@
 
 export const COPY = {
   ar: {
-    fabTitle: 'نشر ستوري',
+    fabTitle: 'إنشاء: ستوري، منشور، ريلز',
     addToStory: 'إضافة إلى قصتك',
     drop: 'اسحب صورة أو فيديو هنا',
     or: 'أو',
@@ -75,6 +75,12 @@ export const COPY = {
     interactiveNote: 'الملصقات التفاعلية ترسل كبيانات لإنستقرام بشكل تجريبي. إن رفضها الخادم يمكنك النشر بها كصورة فقط.',
     musicSearch: 'ابحث عن أغنية أو فنان',
     musicSearchBtn: 'بحث',
+    musicForYou: 'مقترحة لك',
+    musicOwn: 'من جهازك',
+    musicOwnLabel: 'صوت من جهازك',
+    musicMore: 'المزيد',
+    musicLoading: 'جاري تحميل الأغنية كاملة…',
+    musicHighlights: 'أجمل المقاطع:',
     musicSearching: 'جاري البحث...',
     musicNone: 'لا توجد نتائج',
     musicRefused: 'رفض إنستقرام البحث في الموسيقى من المتصفح. رد الخادم:',
@@ -107,7 +113,7 @@ export const COPY = {
     downloadVideoNote: 'الحفظ متاح للصور. للفيديو استخدم النشر.',
   },
   en: {
-    fabTitle: 'Post a story',
+    fabTitle: 'Create: story, post, reel',
     addToStory: 'Add to your story',
     drop: 'Drag a photo or video here',
     or: 'or',
@@ -180,6 +186,12 @@ export const COPY = {
     interactiveNote: 'Interactive stickers are sent to Instagram as metadata, experimentally. If the server rejects them you can post them as image only.',
     musicSearch: 'Search songs or artists',
     musicSearchBtn: 'Search',
+    musicForYou: 'For you',
+    musicOwn: 'From computer',
+    musicOwnLabel: 'Your audio',
+    musicMore: 'More',
+    musicLoading: 'Loading the full song…',
+    musicHighlights: 'Highlights:',
     musicSearching: 'Searching...',
     musicNone: 'No results',
     musicRefused: 'Instagram refused music search from the browser. Server reply:',

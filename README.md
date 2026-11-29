@@ -57,7 +57,19 @@ SocialMod adds the features the web is missing — a real Reels player, story co
 - Gemini and (via OpenRouter) Google models can watch the whole video with sound; other models receive sampled frames.
 
 ### Story composer
-- An app-like 9:16 editor: filters, text (Arabic-aware), freehand drawing, interactive stickers (poll, question, countdown, quiz, mention, hashtag, location), a preview step, and H.264 video re-encode so overlays burn into video stories.
+- An app-like 9:16 editor: filters, text (Arabic-aware), freehand drawing, interactive stickers (poll, question, countdown, quiz, mention, hashtag, location, **link**), a preview step, and H.264 video re-encode so overlays burn into video stories.
+- **Instagram's music library on stories**: "For you" list, search, full-length songs with Instagram's own highlight points, start/length/volume controls, or **your own audio file**. The song is mixed into the story; photo stories become video stories automatically.
+- Share to **Your story** or **Close friends**. No watermark, no tracking.
+
+### SocialMod Studio (desktop publisher)
+- One **+** button opens Story, Post, Reel or Story viewers.
+- **Posts and carousels**: up to 20 photos and videos, drag to reorder, aspect presets (original, 1:1, 4:5, 16:9) with fill or blurred fit.
+- **Reels**: Instagram music credited by name on the Reel, cover-frame picker, "also show in grid".
+- **People tags** dragged directly on the photo, **collaborators** (Collab invites), **location** search, hide like counts, turn off comments.
+- **Caption tools**: live character / hashtag / mention limits and a **hashtag analyzer** (post counts, restricted tags).
+- **Scheduling with Instagram's own scheduler**: the post is published by Instagram at the chosen time, even with the computer off. No third-party server.
+- **Story viewers**: every viewer of each active story, filter by name, export to CSV.
+- Everything runs through the signed-in web session, the same requests Instagram's web app makes.
 
 ### How the AI works
 
