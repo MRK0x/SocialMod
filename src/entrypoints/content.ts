@@ -62,7 +62,7 @@ function start(name: string, fn: () => void): void {
         Diagnostics.set('interceptorAlive', true);
       } else if (action === 'GHOST_TRIGGERED') {
         Diagnostics.bump(data?.kind === 'dm' ? 'dmSeenBlocked' : 'storySeenBlocked');
-        console.info(`[InstaMod Pro] Ghost ${data?.kind === 'dm' ? 'DM' : 'Story'}: seen receipt blocked`);
+        console.info(`[SocialMod] Ghost ${data?.kind === 'dm' ? 'DM' : 'Story'}: seen receipt blocked`);
       } else if (action === 'PONG') {
         Diagnostics.set('interceptorAlive', true);
       }

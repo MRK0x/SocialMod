@@ -69,7 +69,7 @@ export class SettingsManager {
     try {
       await chrome.storage.sync.set(newSettings);
     } catch (err) {
-      console.warn('[InstaMod] settings write failed:', err);
+      console.warn('[SocialMod] settings write failed:', err);
     }
   }
 
@@ -81,7 +81,7 @@ export class SettingsManager {
     try {
       await chrome.storage.sync.set(batch);
     } catch (err) {
-      console.warn('[InstaMod] settings write failed:', err);
+      console.warn('[SocialMod] settings write failed:', err);
     }
   }
 
@@ -97,7 +97,7 @@ export class SettingsManager {
       try {
         listener(this.cachedSettings);
       } catch (err) {
-        console.error('[InstaMod] Settings listener error:', err);
+        console.error('[SocialMod] Settings listener error:', err);
       }
     }
   }

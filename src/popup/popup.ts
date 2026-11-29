@@ -143,7 +143,7 @@ const UI_COPY = {
     ggDesc: 'مجاني بحساب Google. يشاهد الفيديو كاملاً بالصوت، ويستخرج الكلام، ويجلب المصادر من بحث Google.',
     btnGgConnect: 'أو مفتاح مجاني (تلقائي)',
     ggStep1: 'في الصفحة التي فُتحت سجّل دخولك واضغط Create API key.',
-    ggStep2: 'سيظهر شريط من InstaMod أسفل الصفحة: اضغط "استخدمه".',
+    ggStep2: 'سيظهر شريط من SocialMod أسفل الصفحة: اضغط "استخدمه".',
     ggStep3: 'أو انسخ المفتاح والصقه هنا.',
     btnGgSignIn: 'تسجيل الدخول بـ Google',
     ggSetupTitle: 'إعداد تسجيل الدخول بـ Google (مرة واحدة)',
@@ -460,7 +460,7 @@ const UI_COPY = {
     ggDesc: 'Free with a Google account. Watches the whole video with sound, extracts speech, and cites Google Search sources.',
     btnGgConnect: 'Or a free key (automatic)',
     ggStep1: 'On the page that opened, sign in and click Create API key.',
-    ggStep2: 'An InstaMod bar appears at the bottom: click "Use it".',
+    ggStep2: 'A SocialMod bar appears at the bottom: click "Use it".',
     ggStep3: 'Or copy the key and paste it here.',
     btnGgSignIn: 'Sign in with Google',
     ggSetupTitle: 'Set up Google sign-in (once)',
@@ -1989,7 +1989,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (snapshot.ai && typeof snapshot.ai === 'object') {
       for (const k of Object.keys(snapshot.ai)) if (/apikey/i.test(k)) delete snapshot.ai[k];
     }
-    const blob = new Blob([JSON.stringify({ app: 'InstaMod Pro', version: 1, settings: snapshot }, null, 2)], {
+    const blob = new Blob([JSON.stringify({ app: 'SocialMod', version: 1, settings: snapshot }, null, 2)], {
       type: 'application/json',
     });
     const url = URL.createObjectURL(blob);

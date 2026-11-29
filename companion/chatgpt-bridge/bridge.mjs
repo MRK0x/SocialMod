@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * InstaMod ChatGPT Bridge
+ * SocialMod ChatGPT Bridge
  *
- * A tiny local server that lets InstaMod Pro use the user's own ChatGPT plan
+ * A tiny local server that lets SocialMod use the user's own ChatGPT plan
  * through OpenAI's official "Sign in with ChatGPT" plan-usage flow (open-source /
  * locally hosted apps): https://developers.openai.com/siwc/token-sharing-open-source
  *
@@ -28,7 +28,7 @@ const AUTH_BASE = 'https://auth.openai.com';
 const API_BASE = 'https://api.openai.com/v1';
 const RESOURCE = 'https://api.openai.com/v1';
 const SCOPES = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
-const APP_NAME = 'InstaMod Pro';
+const APP_NAME = 'SocialMod';
 const REDIRECT_URI = `http://${HOST}:${PORT}/auth/callback`;
 
 const STATE_DIR = path.join(os.homedir(), '.config', 'instamod-chatgpt-bridge');
@@ -205,7 +205,7 @@ async function handleCallback(url, res) {
       );
     }
     console.log(`[bridge] Signed in as ${state.account?.email || 'ChatGPT user'}`);
-    return send(res, 200, page('Connected to ChatGPT', `<p>Signed in as <b>${escapeHtml(state.account?.email || '')}</b>. You can close this tab and return to InstaMod.</p>`));
+    return send(res, 200, page('Connected to ChatGPT', `<p>Signed in as <b>${escapeHtml(state.account?.email || '')}</b>. You can close this tab and return to SocialMod.</p>`));
   } catch (e) {
     return send(res, 400, page('Sign-in failed', `<p>${escapeHtml(e.message)}</p><p><a href="/login">Start again</a></p>`));
   }
@@ -434,12 +434,12 @@ const server = http.createServer(async (req, res) => {
         res,
         200,
         page(
-          'InstaMod ChatGPT Bridge',
+          'SocialMod ChatGPT Bridge',
           signedIn
             ? `<p>Connected as <b>${escapeHtml(state.account?.email || 'ChatGPT user')}</b>.</p>
-               <p>In InstaMod → AI → <b>Custom endpoint</b>:<br>Base URL <code>http://${HOST}:${PORT}/v1</code><br>API key <code>${state.bridgeSecret}</code></p>
+               <p>In SocialMod → AI → <b>Custom endpoint</b>:<br>Base URL <code>http://${HOST}:${PORT}/v1</code><br>API key <code>${state.bridgeSecret}</code></p>
                <form method="post" action="/logout"><button>Sign out</button></form>`
-            : `<p>Use your own ChatGPT plan inside InstaMod Pro.</p><p><a href="/login">Sign in with ChatGPT</a></p>
+            : `<p>Use your own ChatGPT plan inside SocialMod.</p><p><a href="/login">Sign in with ChatGPT</a></p>
                <p class="muted">Tokens are stored only on this computer (${escapeHtml(STATE_FILE)}).</p>`
         )
       );
@@ -473,7 +473,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`InstaMod ChatGPT Bridge on http://${HOST}:${PORT}`);
+  console.log(`SocialMod ChatGPT Bridge on http://${HOST}:${PORT}`);
   console.log(state.tokens?.accessToken ? `Signed in as ${state.account?.email || 'ChatGPT user'}` : `Open http://${HOST}:${PORT}/ to sign in with ChatGPT`);
   console.log(`Extension settings → Custom endpoint: Base URL http://${HOST}:${PORT}/v1  ·  API key ${state.bridgeSecret}`);
 });

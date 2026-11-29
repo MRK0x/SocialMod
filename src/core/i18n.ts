@@ -2,7 +2,7 @@ import { Language } from '../types';
 
 export const TRANSLATIONS = {
   ar: {
-    appName: 'InstaMod Pro',
+    appName: 'SocialMod',
     tagline: 'حزمة القوة المتكاملة لإنستقرام ويب',
     tabs: {
       player: 'المشغل والريلز',
@@ -74,7 +74,7 @@ export const TRANSLATIONS = {
     },
   },
   en: {
-    appName: 'InstaMod Pro',
+    appName: 'SocialMod',
     tagline: 'Ultimate Instagram Web Power Suite',
     tabs: {
       player: 'Player & Reels',

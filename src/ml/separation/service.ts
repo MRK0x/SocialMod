@@ -185,7 +185,7 @@ async function runSeparation(payload: any, keepAlive: () => void): Promise<Separ
       // (the WASM module is already initialised, so a CPU session can be created here)
       if (backend !== 'webgpu' || /ORT_RESTART/.test(String(err?.message || err))) throw err;
       const reason = String(err?.message || err).slice(0, 300);
-      console.warn('[InstaMod] WebGPU run failed, continuing on WASM:', err);
+      console.warn('[SocialMod] WebGPU run failed, continuing on WASM:', err);
       chrome.runtime.sendMessage({ action: 'ORT_WEBGPU_BROKEN', error: `run: ${reason}` }).catch(() => undefined);
       await releaseSession();
       const cpu = await createSession(await loadModelBytes(), false);

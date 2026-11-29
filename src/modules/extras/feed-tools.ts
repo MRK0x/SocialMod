@@ -41,7 +41,7 @@ export class FeedTools {
           if (enabled()) tool.start();
           else tool.stop();
         } catch (err) {
-          console.warn('[InstaMod] feed tool error:', err);
+          console.warn('[SocialMod] feed tool error:', err);
         }
       }
     };

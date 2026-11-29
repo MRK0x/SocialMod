@@ -20,7 +20,7 @@ const API_BASE = 'https://api.openai.com/v1';
 const RESOURCE = 'https://api.openai.com/v1';
 const SCOPES = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
 const REDIRECT_URI = 'http://127.0.0.1:1455/auth/callback';
-const APP_NAME = 'InstaMod Pro';
+const APP_NAME = 'SocialMod';
 
 const REG_KEY = 'chatgptReg';
 const STATUS_KEY = 'chatgptStatus';

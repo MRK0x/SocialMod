@@ -345,12 +345,32 @@ Ideas and pull requests are welcome.
 
 ---
 
-## 🔒 Privacy
+## 🔒 Privacy policy
 
-- Processing happens **in your browser**. The interceptor only reads *clones* of responses the site already sends.
-- On-device models analyze audio and images locally. **No media is uploaded.**
-- Creator tools and MCP calls use **your own session**. Nothing is proxied, and no credentials are stored outside the browser.
-- AI requests go directly to the provider you chose. No analytics and no middle server.
+*Last updated: November 29, 2026. This policy covers the SocialMod browser extension and the optional `socialmod-mcp` local server.*
+
+**The short version:** SocialMod has no servers. The developer never receives, stores, sells or shares any of your data.
+
+**What the extension handles, and where it stays**
+
+| Data | Why | Where it goes |
+|---|---|---|
+| Pages and media of the sites you visit (Instagram, X, Facebook, YouTube, TikTok) | Player, filters, downloads, creator tools | Processed **in your browser only** |
+| Your Instagram session (cookies) | Publishing, music, viewers, MCP tools act as you | Used by your browser for requests to Instagram only. SocialMod never reads it out or sends it anywhere else |
+| Media you choose to publish | Stories, posts, reels | Uploaded **directly to Instagram**, at your request |
+| Direct messages, followers, story viewers | Shown to you, or to your own AI agent when you connect MCP | Stay on your computer |
+| Settings, AI keys or tokens you add | Remember your choices | `chrome.storage` on your device. Keys are never synced |
+| Video frames, audio or text you send to AI | AI analysis you ask for | Sent **only to the AI provider you picked** (e.g. OpenAI, Google, OpenRouter), under that provider's policy |
+
+**What SocialMod does not do:** no analytics or telemetry, no ads, no tracking, no selling or transferring of data, no use of data for unrelated purposes or for credit decisions, and no remote code.
+
+**On-device models** are downloaded once from public model hosts (Hugging Face) when you ask for them, and run locally.
+
+**AI agents (MCP):** the optional local server listens on `127.0.0.1` only, pairs with the extension using a secret code, and relays your agent's requests to your own browser. Nothing goes through a third party.
+
+**Your control:** every feature can be turned off in settings. Removing the extension deletes all of its local data.
+
+**Contact:** open an issue at [github.com/MRK0x/SocialMod/issues](https://github.com/MRK0x/SocialMod/issues).
 
 ## ⚠️ Disclaimer
 

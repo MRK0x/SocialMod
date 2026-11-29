@@ -1,6 +1,6 @@
 /**
  * Runs on aistudio.google.com ONLY after the user pressed "Sign in with Google"
- * in InstaMod (a 15-minute flag). It watches for the Gemini API key the user
+ * in SocialMod (a 15-minute flag). It watches for the Gemini API key the user
  * creates, then asks before handing it to the extension, so Gemini connects
  * with no copy/paste. Nothing happens on this page otherwise.
  */
@@ -12,22 +12,22 @@
   const ar = (document.documentElement.lang || navigator.language || '').toLowerCase().startsWith('ar');
   const t = ar
     ? {
-        found: 'تم إنشاء مفتاح Gemini. استخدمه في InstaMod؟',
+        found: 'تم إنشاء مفتاح Gemini. استخدمه في SocialMod؟',
         use: 'استخدمه',
         dismiss: 'لا',
         checking: 'جاري التحقق...',
         done: 'تم ربط Gemini بنجاح. يمكنك إغلاق هذه الصفحة.',
         fail: 'لم يُقبل المفتاح: ',
-        hint: 'اضغط "Create API key" وسيلتقط InstaMod المفتاح تلقائياً.',
+        hint: 'اضغط "Create API key" وسيلتقط SocialMod المفتاح تلقائياً.',
       }
     : {
-        found: 'A Gemini key was created. Use it in InstaMod?',
+        found: 'A Gemini key was created. Use it in SocialMod?',
         use: 'Use it',
         dismiss: 'No',
         checking: 'Checking...',
         done: 'Gemini connected. You can close this page.',
         fail: 'Key not accepted: ',
-        hint: 'Press "Create API key" and InstaMod will pick the key up automatically.',
+        hint: 'Press "Create API key" and SocialMod will pick the key up automatically.',
       };
 
   // Small banner in a closed shadow root: the page cannot read or restyle it

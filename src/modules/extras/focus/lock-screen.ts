@@ -134,7 +134,7 @@ export class LockScreen {
       });
     }
 
-    // Keep keyboard input inside the lock (Instagram and InstaMod shortcuts listen on window)
+    // Keep keyboard input inside the lock (Instagram and SocialMod shortcuts listen on window)
     const swallow = (e: Event) => e.stopPropagation();
     shadow.addEventListener('keydown', swallow);
     shadow.addEventListener('keyup', swallow);

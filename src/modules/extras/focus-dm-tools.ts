@@ -120,7 +120,7 @@ export class FocusDmTools {
       try {
         this.tick();
       } catch (err) {
-        console.warn('[InstaMod] focus/DM tools:', err);
+        console.warn('[SocialMod] focus/DM tools:', err);
       }
     }, delay);
   }

@@ -31,7 +31,7 @@ export class Diagnostics {
   public static error(scope: string, err: unknown): void {
     const msg = err instanceof Error ? err.message : String(err);
     this.state.lastError = `${scope}: ${msg}`.slice(0, 240);
-    console.error(`[InstaMod Pro] ${scope}:`, err);
+    console.error(`[SocialMod] ${scope}:`, err);
   }
 
   public static snapshot(): DiagnosticsSnapshot {

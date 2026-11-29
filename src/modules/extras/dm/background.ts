@@ -100,7 +100,7 @@ export class DmBackground {
         remove.hidden = false;
         onChanged();
       } catch (err) {
-        console.warn('[InstaMod] chat background failed:', err);
+        console.warn('[SocialMod] chat background failed:', err);
       }
     });
     pick.addEventListener('click', (e) => {

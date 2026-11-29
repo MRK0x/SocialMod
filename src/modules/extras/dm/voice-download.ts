@@ -88,7 +88,7 @@ export class VoiceDownload {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30_000);
     } catch (err) {
-      console.warn('[InstaMod] voice download failed:', err);
+      console.warn('[SocialMod] voice download failed:', err);
     }
   }
 }

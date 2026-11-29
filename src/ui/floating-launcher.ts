@@ -2,7 +2,7 @@ import { SettingsManager } from '../core/settings';
 import { I18n } from '../core/i18n';
 
 /**
- * Floating side handle that opens the full InstaMod settings in an in-page panel.
+ * Floating side handle that opens the full SocialMod settings in an in-page panel.
  * The panel embeds the extension's own popup page (popup/index.html) in an
  * iframe, so there is one settings UI and it keeps full chrome.* access.
  */
@@ -45,7 +45,7 @@ export class FloatingLauncher {
     this.host.style.display = on ? '' : 'none';
     if (!on) this.close();
     if (this.handle) {
-      this.handle.title = I18n.isRtl() ? 'إعدادات InstaMod' : 'InstaMod settings';
+      this.handle.title = I18n.isRtl() ? 'إعدادات SocialMod' : 'SocialMod settings';
     }
   }
 
@@ -86,13 +86,13 @@ export class FloatingLauncher {
         iframe { width: 100%; height: 100%; border: 0; display: block; background: #0c0c0e; color-scheme: dark; }
         @media (prefers-reduced-motion: reduce) { .handle, .panel { transition: none; } }
       </style>
-      <button class="handle" type="button" aria-label="InstaMod">
+      <button class="handle" type="button" aria-label="SocialMod">
         <span class="mark">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5L8 5.5z"/></svg>
         </span>
       </button>
-      <div class="panel" role="dialog" aria-label="InstaMod Pro">
-        <iframe title="InstaMod Pro" allow="clipboard-write"></iframe>
+      <div class="panel" role="dialog" aria-label="SocialMod">
+        <iframe title="SocialMod" allow="clipboard-write"></iframe>
       </div>
     `;
     this.handle = this.shadow.querySelector('.handle');

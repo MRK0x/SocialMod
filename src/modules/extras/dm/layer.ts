@@ -41,7 +41,7 @@ export class DmLayer {
       </style>
       <div class="root" dir="${I18n.isRtl() ? 'rtl' : 'ltr'}"></div>`;
     this.root = shadow.querySelector('.root');
-    // Typing in our inputs must not reach Instagram / InstaMod shortcuts
+    // Typing in our inputs must not reach Instagram / SocialMod shortcuts
     shadow.addEventListener('keydown', (e) => e.stopPropagation());
     (document.body || document.documentElement).appendChild(this.host);
     return this.root!;

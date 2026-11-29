@@ -59,7 +59,7 @@ export class Throttle {
       try {
         this.fn();
       } catch (err) {
-        console.warn('[InstaMod] feed tools:', err);
+        console.warn('[SocialMod] feed tools:', err);
       }
     }, wait);
   }

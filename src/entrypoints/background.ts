@@ -74,7 +74,7 @@ async function migrateApiKeysToLocal(): Promise<void> {
     if (cleaned.modelName === 'gpt-4o-mini') cleaned.modelName = 'gpt-5.4-mini';
     await chrome.storage.sync.set({ ai: cleaned });
   } catch (err) {
-    console.warn('[InstaMod] key migration failed:', err);
+    console.warn('[SocialMod] key migration failed:', err);
   }
 }
 
@@ -353,7 +353,7 @@ async function openRouterLogin(): Promise<void> {
     `?callback_url=${encodeURIComponent(redirect)}` +
     `&code_challenge=${encodeURIComponent(challenge)}` +
     '&code_challenge_method=S256' +
-    `&key_label=${encodeURIComponent('InstaMod Pro')}`;
+    `&key_label=${encodeURIComponent('SocialMod')}`;
 
   const finalUrl = await chrome.identity.launchWebAuthFlow({ url: authUrl, interactive: true });
   if (!finalUrl) throw new Error('Sign-in was cancelled.');

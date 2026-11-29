@@ -114,7 +114,7 @@ export function prepareGpuDevice(): Promise<GpuInfo | null> {
         maxBufferMB: Math.round((requiredLimits.maxBufferSize || 0) / 1048576),
       };
     })().catch((err) => {
-      console.warn('[InstaMod] could not prepare a high-performance GPU device:', err);
+      console.warn('[SocialMod] could not prepare a high-performance GPU device:', err);
       return null;
     });
   }
@@ -174,7 +174,7 @@ export async function createSession(
 
   if (wantGpu && (await webgpuAllowed())) {
     const gpu = await prepareGpuDevice();
-    if (gpu) console.info('[InstaMod] WebGPU device:', gpu);
+    if (gpu) console.info('[SocialMod] WebGPU device:', gpu);
     try {
       const session = await exclusive(() =>
         ort.InferenceSession.create(bytes, {
@@ -186,7 +186,7 @@ export async function createSession(
       return { session: guard(session, 'webgpu'), backend: 'webgpu' };
     } catch (err: any) {
       const first = String(err?.message || err).slice(0, 300);
-      console.warn('[InstaMod] WebGPU session failed; restarting the ML document on WASM:', err);
+      console.warn('[SocialMod] WebGPU session failed; restarting the ML document on WASM:', err);
       // Persist the real reason and ask the background to recreate this document WASM-only
       await chrome.runtime.sendMessage({ action: 'ORT_WEBGPU_BROKEN', error: first }).catch(() => undefined);
       throw new Error(`${ORT_RESTART}: ${first}`);

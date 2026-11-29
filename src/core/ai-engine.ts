@@ -410,7 +410,7 @@ Link: ${media.shortcode ? `https://www.instagram.com/reel/${media.shortcode}/` :
   private static async transcribeOpenRouter(wav: string, instruction: string, model: string, apiKey: string): Promise<string> {
     const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}`, 'X-Title': 'InstaMod Pro' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}`, 'X-Title': 'SocialMod' },
       body: JSON.stringify({
         model,
         messages: [
@@ -541,9 +541,9 @@ Link: ${media.shortcode ? `https://www.instagram.com/reel/${media.shortcode}/` :
     const url = /\/chat\/completions$/.test(base) ? base : `${base}/chat/completions`;
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-    if (flavor === 'openrouter') headers['X-Title'] = 'InstaMod Pro';
+    if (flavor === 'openrouter') headers['X-Title'] = 'SocialMod';
     // Opt-in signal for local bridges (e.g. the ChatGPT bridge) that can enable web search
-    if (flavor === 'custom' && req.webSources) headers['X-InstaMod-Web-Search'] = '1';
+    if (flavor === 'custom' && req.webSources) headers['X-SocialMod-Web-Search'] = '1';
 
     const buildBody = (mode: 'video' | 'frames' | 'text', videoB64?: string) => {
       let content: any = req.prompt;
