@@ -35,6 +35,8 @@ await esbuild.build({
 });
 
 fs.copyFileSync('src/manifest.json', path.join(outdir, 'manifest.json'));
+// MCP tool snapshot for the local SocialMod MCP server (one source of truth)
+fs.copyFileSync('src/mcp/tools.json', 'companion/socialmod-mcp/tools.json');
 fs.copyFileSync('src/popup/index.html', path.join(outdir, 'popup', 'index.html'));
 fs.copyFileSync('src/popup/style.css', path.join(outdir, 'popup', 'style.css'));
 fs.copyFileSync('src/offscreen/offscreen.html', path.join(outdir, 'offscreen', 'offscreen.html'));

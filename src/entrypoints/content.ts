@@ -10,6 +10,7 @@ import { MediaRegistry } from '../core/media-registry';
 import { Diagnostics } from '../core/diagnostics';
 import { Platform } from '../core/platform';
 import { StoryComposer } from '../ui/story-composer';
+import { registerMcpHandlers } from '../mcp/handlers';
 import { FloatingLauncher } from '../ui/floating-launcher';
 import { PolicyRuntime } from '../policy/runtime';
 import { FocusDmTools } from '../modules/extras/focus-dm-tools';
@@ -129,6 +130,7 @@ function start(name: string, fn: () => void): void {
     start('FeedFilter', () => FeedFilter.init());
     start('ProfileEnhancer', () => ProfileEnhancer.init());
     start('StoryComposer', () => StoryComposer.init());
+    start('McpHandlers', () => registerMcpHandlers());
     // Beegram-inspired: Reels lock, quiet hours, DM voice download, nicknames, chat background
     start('FocusDmTools', () => FocusDmTools.init());
     // Beegram-inspired: confirmations, hold-to-speed, inline insights, story expiry, profile & comment tools

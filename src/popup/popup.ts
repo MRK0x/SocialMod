@@ -296,6 +296,13 @@ const UI_COPY = {
     lblStory: 'نشر الستوري',
     tStoryUploader: 'نشر ستوري من المتصفح',
     dStoryUploader: 'تجريبي: زر عائم في إنستقرام لرفع صورة أو فيديو كستوري',
+    lblAgents: 'وكلاء الذكاء الاصطناعي (MCP)',
+    tMcp: 'ربط الوكلاء (Claude Code، Codex…)',
+    dMcp: 'يسمح لخادم SocialMod MCP المحلي على جهازك باستخدام إنستقرام من جلستك. لا شيء يغادر جهازك.',
+    mcpOff: 'غير مفعّل',
+    mcpWaiting: 'بانتظار خادم SocialMod MCP على المنفذ',
+    mcpOn: 'متصل ✓',
+    mcpErr: 'خطأ:',
     btnPostStory: 'نشر ستوري الآن',
     storyOpened: 'تم فتح نافذة النشر في صفحة إنستقرام',
     storyNotIg: 'افتح instagram.com في التبويب الحالي أولاً',
@@ -604,6 +611,13 @@ const UI_COPY = {
     lblStory: 'Stories',
     tStoryUploader: 'Post stories from the browser',
     dStoryUploader: 'Experimental: floating button on Instagram to upload a photo or video story',
+    lblAgents: 'AI agents (MCP)',
+    tMcp: 'Connect AI agents (Claude Code, Codex…)',
+    dMcp: 'Lets the local SocialMod MCP server on this computer use Instagram through your session. Nothing leaves your machine.',
+    mcpOff: 'Off',
+    mcpWaiting: 'Waiting for the SocialMod MCP server on port',
+    mcpOn: 'Connected ✓',
+    mcpErr: 'Error:',
     btnPostStory: 'Post a story now',
     storyOpened: 'The story composer is open on the Instagram page',
     storyNotIg: 'Open instagram.com in the current tab first',
@@ -667,6 +681,21 @@ document.addEventListener('DOMContentLoaded', async () => {
   const settings = await SettingsManager.init();
   let lang: Language = settings.language;
   const c = (key: CopyKey): string => UI_COPY[lang][key];
+
+  // ── AI agents (MCP) status line ─────────────────────────────────────
+  const paintMcp = async () => {
+    const el = document.getElementById('mcp-status');
+    if (!el) return;
+    const { mcpStatus: st } = (await chrome.storage.local.get('mcpStatus')) as { mcpStatus?: any };
+    const state = st?.state || 'off';
+    el.textContent =
+      state === 'connected' ? c('mcpOn') : state === 'error' ? `${c('mcpErr')} ${st.error || ''}` : state === 'connecting' ? `${c('mcpWaiting')} ${st.port || ''}` : c('mcpOff');
+    el.classList.toggle('ok', state === 'connected');
+  };
+  paintMcp();
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area === 'local' && ch.mcpStatus) paintMcp();
+  });
 
   // ── Tabs ────────────────────────────────────────────────────────────
   const tabBtns = document.querySelectorAll<HTMLButtonElement>('.tab-btn');

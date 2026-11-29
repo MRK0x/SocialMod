@@ -1142,7 +1142,7 @@ export class CreatorStudio {
     filter.placeholder = c.filter;
     const csv = this.btn('chip', c.exportCsv, () => {
       const rows = [['username', 'full_name', 'id'], ...all.map((u) => [u.username, u.fullName || '', u.id])];
-      const text = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const text = rows.map((r) => r.map(csvCell).join(',')).join('\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv' }));
       a.download = `story_viewers_${pk}.csv`;
@@ -1203,6 +1203,13 @@ export class CreatorStudio {
 
 // ───────────────────────── helpers ─────────────────────────
 
+/** CSV cell, neutralizing spreadsheet formulas (names are user-controlled). */
+function csvCell(v: unknown): string {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
 function clamp(n: number, a: number, b: number): number {
   return Math.min(b, Math.max(a, n));
 }
@@ -1258,7 +1265,7 @@ function drawCover(ctx: CanvasRenderingContext2D, src: ImageBitmap, w: number, h
   ctx.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
 }
 
-async function renderPhoto(src: ImageBitmap, aspect: number, fit: Fit): Promise<{ blob: Blob; width: number; height: number }> {
+export async function renderPhoto(src: ImageBitmap, aspect: number, fit: Fit): Promise<{ blob: Blob; width: number; height: number }> {
   const width = 1440;
   const height = Math.round(width / aspect);
   const cv = document.createElement('canvas');
@@ -1269,7 +1276,7 @@ async function renderPhoto(src: ImageBitmap, aspect: number, fit: Fit): Promise<
   return { blob, width, height };
 }
 
-function videoMeta(url: string): Promise<{ width: number; height: number; duration: number }> {
+export function videoMeta(url: string): Promise<{ width: number; height: number; duration: number }> {
   return new Promise((resolve, reject) => {
     const v = document.createElement('video');
     v.preload = 'metadata';
@@ -1289,7 +1296,7 @@ function videoMeta(url: string): Promise<{ width: number; height: number; durati
 }
 
 /** JPEG of the frame at `time` seconds (video cover). */
-async function frameAt(url: string, time: number): Promise<Blob> {
+export async function frameAt(url: string, time: number): Promise<Blob> {
   const v = document.createElement('video');
   v.muted = true;
   v.playsInline = true;

@@ -20,7 +20,10 @@ import {
 } from '../ai/chatgpt';
 import { BuiltinAi, BuiltinStatus } from '../ai/builtin';
 
+import { startMcpBridge } from '../mcp/bridge-bg';
+
 registerMlRoutes();
+startMcpBridge();
 // Top level so the ChatGPT sign-in redirect wakes the worker
 registerChatGptAuth();
 

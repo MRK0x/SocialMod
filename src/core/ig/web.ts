@@ -143,9 +143,13 @@ export class IgWeb {
 
   // ───────────────────────── plumbing ─────────────────────────
 
+  /** JSON.parse that keeps 16+ digit ids (media pks, user ids) exact by reading them as strings. */
   public static parse(text: string): any {
     try {
-      return JSON.parse(text.replace(/^for \(;;\);/, ''));
+      const safe = text
+        .replace(/^for \(;;\);/, '')
+        .replace(/"(?:[^"\\]|\\.)*"|(?<![\d.])(-?\d{16,})(?![.eE\d])/g, (m, big) => (big ? `"${big}"` : m));
+      return JSON.parse(safe);
     } catch {
       return null;
     }
@@ -427,21 +431,168 @@ export class IgWeb {
     }
   }
 
+  private static nameCache = new Map<string, UserRef>();
+
+  /** Exact username → account, via the web top search (web_profile_info is gone from www). */
   public static async userByName(username: string): Promise<UserRef> {
-    const name = username.trim().replace(/^@/, '');
-    if (!/^[A-Za-z0-9._]{1,30}$/.test(name)) throw new IgError('Invalid username.');
-    const json = await this.get('/api/v1/users/web_profile_info/', { username: name });
-    const u = json?.data?.user;
-    if (!u?.id) throw new IgError('User not found.');
-    return { id: String(u.id), username: u.username || name, fullName: u.full_name, picUrl: u.profile_pic_url, verified: !!u.is_verified };
+    const name = username.trim().replace(/^@/, '').toLowerCase();
+    if (!/^[a-z0-9._]{1,30}$/.test(name)) throw new IgError('Invalid username.');
+    const hit = this.nameCache.get(name);
+    if (hit) return hit;
+    const data = await this.gql('40560838120170065', 'PolarisAPITopsearchQuery', {
+      data: { context: 'blended', include_reel: 'true', query: name, rank_token: '', search_session_id: '', search_surface: 'web_top_search' },
+    });
+    const users = (data?.xdt_api__v1__fbsearch__topsearch_connection?.users || []).map((x: any) => x.user).filter(Boolean);
+    const u = users.find((x: any) => String(x.username).toLowerCase() === name);
+    if (!u) throw new IgError(`User @${name} not found.`);
+    const ref = { id: String(u.pk || u.id), username: u.username, fullName: u.full_name, picUrl: u.profile_pic_url, verified: !!u.is_verified };
+    this.nameCache.set(name, ref);
+    return ref;
+  }
+
+  // Relay provider flags the web app sends with these persisted queries
+  private static readonly PROFILE_PV = {
+    __relay_internal__pv__PolarisCannesGuardianExperienceEnabledrelayprovider: true,
+    __relay_internal__pv__PolarisCASB976ProfileEnabledrelayprovider: false,
+    __relay_internal__pv__PolarisProfileInformTreatmentBannerEnabledrelayprovider: false,
+    __relay_internal__pv__PolarisWebSchoolsEnabledrelayprovider: false,
+    __relay_internal__pv__PolarisProfileRingsGradientEnabledrelayprovider: true,
+    __relay_internal__pv__PolarisDSA16EntrypointEnabledrelayprovider: false,
+    __relay_internal__pv__PolarisRepostsConsumptionEnabledrelayprovider: true,
+    __relay_internal__pv__PolarisShortDramaEnabledrelayprovider: true,
+  };
+  private static readonly POSTS_PV = {
+    include_multi_captions: true,
+    __relay_internal__pv__PolarisMultiCaptionCarouselEnabledrelayprovider: true,
+    __relay_internal__pv__PolarisShortDramaEnabledrelayprovider: true,
+    __relay_internal__pv__PolarisSEOIsCrawlerrelayprovider: false,
+    __relay_internal__pv__PolarisProductTagIndicatorEnabledrelayprovider: false,
+    __relay_internal__pv__PolarisThreadsStyleCommentsEnabledrelayprovider: false,
+    __relay_internal__pv__PolarisReelsRecoDebugOverlayEnabledrelayprovider: false,
+  };
+  private static readonly DM_PV = {
+    __relay_internal__pv__IGDIsProfessionalAccountGKrelayprovider: true,
+    __relay_internal__pv__IGDPinnedThreadsRenderEnabledGKrelayprovider: true,
+    __relay_internal__pv__IGDMaxUnreadMessagesCountrelayprovider: 5,
+    __relay_internal__pv__IGDThreadListActionsEnabledGKrelayprovider: true,
+  };
+  private static readonly THREAD_PV = {
+    __relay_internal__pv__IGDEnableOffMsysChatThemesQErelayprovider: false,
+    __relay_internal__pv__IGDInitialMessagePageCountrelayprovider: 20,
+    __relay_internal__pv__IGDHideSeenWhenReadReceiptsOffGKrelayprovider: false,
+    __relay_internal__pv__IGDSafetyNoticesWebEnabledrelayprovider: false,
+  };
+
+  /** Full profile (counts, bio, links) by user id. */
+  public static async profileById(id: string): Promise<any> {
+    const data = await this.gql('29609640381972919', 'PolarisProfilePageContentQuery', { enable_integrity_filters: true, id, ...this.PROFILE_PV });
+    const u = data?.user;
+    if (!u) throw new IgError('Profile not found.');
+    return u;
+  }
+
+  public static async posts(username: string, count = 12, cursor?: string): Promise<{ items: any[]; cursor?: string; hasMore: boolean }> {
+    const data = await this.gql('39818828461098125', 'PolarisProfilePostsTabContentQuery_connection', {
+      username,
+      after: cursor || null,
+      before: null,
+      first: count,
+      last: null,
+      data: { count, include_reel_media_seen_timestamp: true, include_relationship_info: true, latest_besties_reel_media: true, latest_reel_media: true },
+      ...this.POSTS_PV,
+    });
+    const conn = data?.xdt_api__v1__feed__user_timeline_graphql_connection;
+    return { items: (conn?.edges || []).map((e: any) => e.node), cursor: conn?.page_info?.end_cursor || undefined, hasMore: !!conn?.page_info?.has_next_page };
+  }
+
+  public static async mediaInfo(pk: string): Promise<any> {
+    const json = await this.get(`/api/v1/media/${encodeURIComponent(pk)}/info/`);
+    const it = json?.items?.[0];
+    if (!it) throw new IgError('Post not found.');
+    return it;
+  }
+
+  /** Shortcode (from /p/<code>/) → numeric media pk. */
+  public static shortcodeToPk(code: string): string {
+    const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    let n = 0n;
+    for (const ch of code.slice(0, 11)) {
+      const i = abc.indexOf(ch);
+      if (i < 0) throw new IgError('Invalid shortcode.');
+      n = n * 64n + BigInt(i);
+    }
+    return n.toString();
+  }
+
+  public static async saved(cursor?: string): Promise<{ items: any[]; cursor?: string }> {
+    const json = await this.get('/api/v1/feed/saved/posts/', cursor ? { max_id: cursor } : {});
+    return { items: (json?.items || []).map((i: any) => i.media).filter(Boolean), cursor: json?.more_available ? json?.next_max_id : undefined };
+  }
+
+  public static async hashtagInfo(tag: string): Promise<{ tag: string; posts: number; restricted: boolean }> {
+    const t = tag.replace(/^#/, '').trim();
+    const json = await this.get(`/api/v1/tags/${encodeURIComponent(t)}/info/`);
+    return { tag: t, posts: Number(json?.media_count) || 0, restricted: !!json?.hide_use_hashtag_button };
+  }
+
+  public static async hashtagPosts(tag: string, cursor?: string): Promise<{ items: any[]; cursor?: string }> {
+    const data = await this.gql('30002314729354907', 'PolarisKeywordSearchExplorePageRelayQuery', {
+      after: cursor || null,
+      first: 24,
+      query: `#${tag.replace(/^#/, '')}`,
+      search_session_id: '',
+      serp_session_id: '',
+    });
+    const conn = data?.xdt_fbsearch__top_serp_graphql;
+    const items: any[] = [];
+    for (const e of conn?.edges || []) {
+      const grid = e?.node?.items || [e?.node?.media].filter(Boolean);
+      for (const m of grid) if (m?.code) items.push(m);
+    }
+    return { items, cursor: conn?.page_info?.has_next_page ? conn.page_info.end_cursor : undefined };
+  }
+
+  public static async notifications(): Promise<any> {
+    return this.get('/api/v1/news/inbox/');
+  }
+
+  public static async followRequests(): Promise<UserRef[]> {
+    const json = await this.get('/api/v1/friendships/pending/');
+    return (json?.users || []).map((u: any) => ({ id: String(u.pk), username: u.username, fullName: u.full_name, picUrl: u.profile_pic_url }));
+  }
+
+  /** One page (≤50) of followers/following. */
+  public static async followPage(userId: string, type: 'followers' | 'following', cursor?: string): Promise<{ users: UserRef[]; cursor?: string }> {
+    const params: Record<string, string> = { count: '50', search_surface: 'follow_list_page' };
+    if (cursor) params.max_id = cursor;
+    const json = await this.get(`/api/v1/friendships/${encodeURIComponent(userId)}/${type}/`, params);
+    const users = (json?.users || []).map((u: any) => ({ id: String(u.pk || u.id), username: u.username, fullName: u.full_name, picUrl: u.profile_pic_url, verified: !!u.is_verified }));
+    return { users, cursor: json?.next_max_id ? String(json.next_max_id) : undefined };
+  }
+
+  public static async friendshipStatus(ids: string[]): Promise<Record<string, any>> {
+    const r = await this.post('/api/v1/friendships/show_many/', { user_ids: ids.join(',') });
+    return this.ok(r)?.friendship_statuses || {};
+  }
+
+  public static async dmInbox(): Promise<any[]> {
+    const data = await this.gql('28881837051457834', 'PolarisDirectInboxQuery', { device_id_for_iris_subscription: crypto.randomUUID(), ...this.DM_PV });
+    return (data?.get_slide_mailbox_for_iris_subscription?.threads_by_folder?.edges || []).map((e: any) => e?.node?.as_ig_direct_thread).filter(Boolean);
+  }
+
+  public static async dmThread(threadKey: string): Promise<any> {
+    const data = await this.gql('40139187875726817', 'IGDThreadDetailQuery', { min_uq_seq_id: null, thread_fbid: threadKey, ...this.THREAD_PV });
+    const t = data?.get_slide_thread_nullable?.as_ig_direct_thread;
+    if (!t) throw new IgError('Conversation not found.');
+    return t;
   }
 
   public static async me(): Promise<UserRef | null> {
     const id = this.myId();
     if (!id) return null;
     try {
-      const u = (await this.get(`/api/v1/users/${encodeURIComponent(id)}/info/`))?.user;
-      return u ? { id, username: u.username, fullName: u.full_name, picUrl: u.profile_pic_url } : null;
+      const u = await this.profileById(id);
+      return { id, username: u.username, fullName: u.full_name, picUrl: u.profile_pic_url };
     } catch {
       return null;
     }

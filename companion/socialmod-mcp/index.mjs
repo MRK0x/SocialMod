@@ -1,0 +1,250 @@
+#!/usr/bin/env node
+/**
+ * SocialMod MCP server.
+ *
+ *   AI agent (Claude Code, Codex, Cursor, Claude Desktop)
+ *     │ stdio (MCP)
+ *     ▼
+ *   socialmod-mcp  ── ws://127.0.0.1:48390 ──▶  SocialMod extension  ──▶  Instagram (your session)
+ *
+ * The server never sees Instagram credentials. It binds to loopback only and
+ * accepts sockets solely from the SocialMod extension's origin. Local files
+ * and URLs passed as media are read here and handed to the extension.
+ */
+import fs from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+
+const VERSION = '1.0.0';
+const PROTOCOL = 1;
+const PORT = Number(process.env.SOCIALMOD_MCP_PORT) || 48390;
+// The extension's id is fixed by the key in its manifest
+const DEFAULT_EXTENSION_IDS = ['lbojibgkifdhncgpbllfjadnonhmpjkc'];
+const ALLOWED_IDS = (process.env.SOCIALMOD_EXTENSION_IDS || DEFAULT_EXTENSION_IDS.join(','))
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const MAX_FILE = 100 * 1024 * 1024;
+const MAX_TOTAL = 200 * 1024 * 1024;
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SNAPSHOT = JSON.parse(readFileSync(path.join(here, 'tools.json'), 'utf8'));
+
+const log = (...a) => process.stderr.write(`[socialmod-mcp] ${a.join(' ')}\n`);
+
+// ───────────────────────── extension bridge ─────────────────────────
+
+/** @type {Map<string, {ws: import('ws').WebSocket, tools: any[], version: string, at: number}>} */
+const browsers = new Map();
+let active = null; // instance id
+let bridgeError = '';
+let seq = 0;
+const pending = new Map();
+
+function liveTools() {
+  const b = active && browsers.get(active);
+  return b?.tools?.length ? b.tools : SNAPSHOT;
+}
+
+const wss = new WebSocketServer({
+  host: '127.0.0.1',
+  port: PORT,
+  maxPayload: MAX_TOTAL * 1.4,
+  verifyClient: ({ origin }) => {
+    const m = /^chrome-extension:\/\/([a-p]{32})$/.exec(origin || '');
+    if (!m) return false;
+    if (!ALLOWED_IDS.includes(m[1])) {
+      log(`refused extension ${m[1]} (set SOCIALMOD_EXTENSION_IDS to allow it)`);
+      return false;
+    }
+    return true;
+  },
+});
+
+wss.on('error', (e) => {
+  bridgeError = e.code === 'EADDRINUSE' ? `Port ${PORT} is already in use (another socialmod-mcp running?). Set SOCIALMOD_MCP_PORT here and in the extension.` : String(e.message || e);
+  log(bridgeError);
+});
+wss.on('listening', () => log(`bridge listening on ws://127.0.0.1:${PORT}`));
+
+wss.on('connection', (ws) => {
+  let instance = null;
+  ws.on('message', (data) => {
+    let f;
+    try {
+      f = JSON.parse(String(data));
+    } catch {
+      return;
+    }
+    if (f.type === 'hello') {
+      if (f.protocol !== PROTOCOL) {
+        ws.send(JSON.stringify({ type: 'error', message: `Protocol mismatch: extension ${f.protocol}, server ${PROTOCOL}. Update the older one.` }));
+        return ws.close();
+      }
+      instance = String(f.instance || 'default');
+      browsers.set(instance, { ws, tools: Array.isArray(f.tools) ? f.tools : SNAPSHOT, version: f.version, at: Date.now() });
+      active = instance;
+      ws.send(JSON.stringify({ type: 'welcome', server: VERSION }));
+      log(`browser connected (${instance}, extension ${f.version})`);
+      mcp.sendToolListChanged().catch(() => {});
+    } else if (f.type === 'result' && pending.has(f.id)) {
+      const p = pending.get(f.id);
+      pending.delete(f.id);
+      clearTimeout(p.timer);
+      f.ok ? p.resolve(f.result) : p.reject(new Error(f.error || 'Failed'));
+    }
+  });
+  ws.on('close', () => {
+    if (!instance) return;
+    if (browsers.get(instance)?.ws === ws) browsers.delete(instance);
+    if (active === instance) active = [...browsers.keys()].pop() || null;
+    for (const [id, p] of pending) {
+      if (p.instance === instance) {
+        pending.delete(id);
+        clearTimeout(p.timer);
+        p.reject(new Error('The browser disconnected during the call. Check Instagram before retrying a publish.'));
+      }
+    }
+    log(`browser disconnected (${instance})`);
+  });
+});
+
+function call(tool, args, assets, timeoutMs) {
+  const b = active && browsers.get(active);
+  if (!b) {
+    throw new Error(
+      bridgeError ||
+        'No browser is connected. In Chrome: open instagram.com, open SocialMod settings → Tools → "Connect AI agents" and turn it on. The status line shows Connected within a few seconds.'
+    );
+  }
+  const id = ++seq;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error(`Timed out after ${Math.round(timeoutMs / 1000)} s. For publishing, check Instagram before retrying.`));
+    }, timeoutMs);
+    pending.set(id, { resolve, reject, timer, instance: active });
+    b.ws.send(JSON.stringify({ type: 'call', id, tool, args, assets }));
+  });
+}
+
+// ───────────────────────── media assets ─────────────────────────
+
+const MIME = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif',
+  '.heic': 'image/heic', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.m4v': 'video/mp4', '.webm': 'video/webm',
+};
+
+/** Windows paths given to a server running inside WSL (C:\x → /mnt/c/x). */
+function localPath(p) {
+  let s = p.replace(/^file:\/\//, '');
+  if (s.startsWith('~')) s = path.join(os.homedir(), s.slice(1));
+  if (!existsSync(s) && /^[A-Za-z]:[\\/]/.test(s) && process.platform === 'linux') {
+    const wsl = `/mnt/${s[0].toLowerCase()}/${s.slice(3).replace(/\\/g, '/')}`;
+    if (existsSync(wsl)) return wsl;
+  }
+  return path.resolve(s);
+}
+
+async function loadAsset(ref, budget) {
+  if (typeof ref !== 'string' || !ref.trim()) throw new Error('Media must be a file path or an http(s) URL.');
+  ref = ref.trim();
+  let buf;
+  let name;
+  let mime;
+  if (/^https?:\/\//i.test(ref)) {
+    const res = await fetch(ref, { signal: AbortSignal.timeout(120_000) });
+    if (!res.ok) throw new Error(`Download failed (${res.status}): ${ref}`);
+    buf = Buffer.from(await res.arrayBuffer());
+    name = decodeURIComponent(new URL(ref).pathname.split('/').pop() || 'media');
+    mime = (res.headers.get('content-type') || '').split(';')[0];
+  } else {
+    const file = localPath(ref);
+    const st = await fs.stat(file).catch(() => null);
+    if (!st?.isFile()) throw new Error(`File not found: ${ref}`);
+    if (st.size > MAX_FILE) throw new Error(`File too large (max 100 MB): ${ref}`);
+    buf = await fs.readFile(file);
+    name = path.basename(file);
+  }
+  if (buf.length > MAX_FILE) throw new Error(`File too large (max 100 MB): ${ref}`);
+  budget.used += buf.length;
+  if (budget.used > MAX_TOTAL) throw new Error('Media too large in total (max 200 MB per call).');
+  mime = mime && mime !== 'application/octet-stream' ? mime : MIME[path.extname(name).toLowerCase()] || 'application/octet-stream';
+  return { name, mime, b64: buf.toString('base64') };
+}
+
+const ASSET_ARGS = { publish_post: ['media', true], publish_reel: ['video', false], publish_story: ['media', false] };
+
+async function resolveAssets(tool, args) {
+  const spec = ASSET_ARGS[tool];
+  if (!spec) return {};
+  const [key, many] = spec;
+  const budget = { used: 0 };
+  const v = args[key];
+  if (many) {
+    const list = Array.isArray(v) ? v : v ? [v] : [];
+    const out = [];
+    for (const ref of list) out.push(await loadAsset(ref, budget));
+    return { [key]: out };
+  }
+  return { [key]: await loadAsset(v, budget) };
+}
+
+// ───────────────────────── MCP ─────────────────────────
+
+const INSTANT = {
+  type: 'boolean',
+  description: 'Skip the human-pace queue. Only when the user asked for an immediate action.',
+};
+
+function asMcpTool(t) {
+  const schema = JSON.parse(JSON.stringify(t.inputSchema || { type: 'object', properties: {} }));
+  schema.properties = { ...(schema.properties || {}), instant: INSTANT };
+  return {
+    name: t.name,
+    description: t.description,
+    inputSchema: schema,
+    annotations: { readOnlyHint: t.risk === 'read', destructiveHint: false, openWorldHint: true },
+  };
+}
+
+const mcp = new Server({ name: 'socialmod', version: VERSION }, { capabilities: { tools: { listChanged: true } } });
+
+mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
+  tools: liveTools()
+    .filter((t) => !t.name.startsWith('__'))
+    .map(asMcpTool),
+}));
+
+mcp.setRequestHandler(CallToolRequestSchema, async (req) => {
+  const tool = req.params.name;
+  const args = req.params.arguments || {};
+  const def = liveTools().find((t) => t.name === tool);
+  if (!def) return { isError: true, content: [{ type: 'text', text: `Unknown tool: ${tool}` }] };
+  const timeout = def.risk === 'write' ? 20 * 60_000 : /download|followers_list/.test(tool) ? 15 * 60_000 : 3 * 60_000;
+  try {
+    const assets = await resolveAssets(tool, args);
+    const result = await call(tool, args, assets, timeout);
+    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+  } catch (e) {
+    return { isError: true, content: [{ type: 'text', text: String(e?.message || e) }] };
+  }
+});
+
+if (process.argv.includes('--version')) {
+  console.log(VERSION);
+  process.exit(0);
+}
+if (process.argv.includes('--help')) {
+  console.log(`socialmod-mcp ${VERSION}\nMCP server for the SocialMod extension.\nEnv: SOCIALMOD_MCP_PORT (default 48390), SOCIALMOD_EXTENSION_IDS (comma list)`);
+  process.exit(0);
+}
+
+await mcp.connect(new StdioServerTransport());
+log(`ready (MCP over stdio, ${SNAPSHOT.length} tools)`);

@@ -164,6 +164,40 @@ Then in your browser:
 
 > The on-device models (music removal ~166 MB, content shield ~65–100 MB) are **not** bundled — download them once from the extension's **Filters** tab. They then run offline.
 
+## AI agents (MCP)
+
+SocialMod ships a local **MCP server** so Claude Code, Codex, Cursor or Claude Desktop can work inside your own logged-in Instagram, on any account type (personal, creator, business).
+
+```
+AI agent ──stdio (MCP)──▶ socialmod-mcp ──ws://127.0.0.1:48390──▶ SocialMod extension ──▶ Instagram (your session)
+```
+
+**Install**
+
+```sh
+cd companion/socialmod-mcp && npm install
+claude mcp add socialmod -- node /absolute/path/to/companion/socialmod-mcp/index.mjs
+# Codex: codex mcp add socialmod -- node /absolute/path/to/companion/socialmod-mcp/index.mjs
+```
+
+Then in Chrome open SocialMod settings → **Tools** → **Connect AI agents**. The status line turns to *Connected*.
+
+**Tools (23)**
+
+| Group | Tools |
+|---|---|
+| Account & profiles | `account_info`, `profile_get`, `posts_list`, `saved_list`, `search` (users, places, hashtag posts) |
+| Audience | `followers_list`, `audience_scan` → `audience_report` (who unfollowed you, new followers, not following back, fans; CSV export), `friendship_status`, `follow_requests_list` |
+| Stories | `my_stories`, `story_viewers` |
+| Publishing | `publish_post` (photo or carousel up to 20, tags, collaborators, location, scheduling), `publish_reel` (Instagram music, cover, scheduling), `publish_story` (close friends, link sticker) |
+| Helpers | `music_search`, `location_search`, `hashtag_info`, `notifications_list` |
+| Messages | `dm_inbox`, `dm_thread` |
+| Downloads | `media_download`, `profile_download` (original quality, to `Downloads/SocialMod/`) |
+
+Media for publishing are local file paths or http(s) URLs. Calls are queued at a human pace per account (`instant: true` skips it when you explicitly ask).
+
+**Privacy and safety:** the server binds `127.0.0.1` only and accepts connections solely from the SocialMod extension's id. It never sees your password or cookies; Instagram traffic is your browser's own. Nothing is sent to any third-party server. Options: `SOCIALMOD_MCP_PORT` (default `48390`), `SOCIALMOD_EXTENSION_IDS`.
+
 ## AI setup (optional, no key required)
 
 Open the extension → **AI** tab:

@@ -1,0 +1,14 @@
+{
+  "name": "socialmod-mcp",
+  "version": "1.0.0",
+  "description": "MCP server that lets AI agents (Claude Code, Codex, Cursor, Claude Desktop) use Instagram through the SocialMod browser extension and your own logged-in session.",
+  "type": "module",
+  "bin": { "socialmod-mcp": "index.mjs" },
+  "files": ["index.mjs", "tools.json"],
+  "engines": { "node": ">=20" },
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "ws": "^8.18.3"
+  }
+}

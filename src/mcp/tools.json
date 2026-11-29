@@ -1,0 +1,204 @@
+[
+  {
+    "name": "account_info",
+    "risk": "read",
+    "description": "The Instagram account signed in to the connected browser: id, username, full name, bio, follower/following/post counts, account type.",
+    "inputSchema": { "type": "object", "properties": {} }
+  },
+  {
+    "name": "profile_get",
+    "risk": "read",
+    "description": "Public profile of any account by username: id, name, bio, links, counts, verified/private flags, profile picture.",
+    "inputSchema": { "type": "object", "properties": { "username": { "type": "string", "description": "Handle without @" } }, "required": ["username"] }
+  },
+  {
+    "name": "posts_list",
+    "risk": "read",
+    "description": "Recent posts of an account (newest first) with caption, likes, comments, views, media type, date, shortcode and URLs. Paginate with `cursor`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "count": { "type": "number", "description": "1-50, default 12" },
+        "cursor": { "type": "string", "description": "nextCursor from a previous call" }
+      },
+      "required": ["username"]
+    }
+  },
+  {
+    "name": "saved_list",
+    "risk": "read",
+    "description": "Your saved posts, newest first.",
+    "inputSchema": { "type": "object", "properties": { "cursor": { "type": "string" } } }
+  },
+  {
+    "name": "search",
+    "risk": "read",
+    "description": "Search Instagram accounts (type=users), places (type=places) or hashtag posts (type=hashtag).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": { "type": "string" },
+        "type": { "type": "string", "enum": ["users", "places", "hashtag"], "description": "Default users" }
+      },
+      "required": ["query"]
+    }
+  },
+  {
+    "name": "hashtag_info",
+    "risk": "read",
+    "description": "Post counts for up to 30 hashtags and whether Instagram restricts each one. Use it to pick hashtags for a caption.",
+    "inputSchema": { "type": "object", "properties": { "tags": { "type": "array", "items": { "type": "string" } } }, "required": ["tags"] }
+  },
+  {
+    "name": "notifications_list",
+    "risk": "read",
+    "description": "Your recent activity notifications (likes, comments, follows, mentions) with counts.",
+    "inputSchema": { "type": "object", "properties": {} }
+  },
+  {
+    "name": "follow_requests_list",
+    "risk": "read",
+    "description": "Pending follow requests to your (private) account.",
+    "inputSchema": { "type": "object", "properties": {} }
+  },
+  {
+    "name": "followers_list",
+    "risk": "read",
+    "description": "Followers or following of an account (default: you), paced like a human (about 10 s per 50 accounts). For full audits of large accounts prefer audience_scan.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "description": "Default: the signed-in account" },
+        "type": { "type": "string", "enum": ["followers", "following"] },
+        "limit": { "type": "number", "description": "Max accounts, default 100, max 500" }
+      }
+    }
+  },
+  {
+    "name": "audience_scan",
+    "risk": "read",
+    "description": "Start a background scan of your followers and following (paced, may take minutes). Then call audience_report for: who unfollowed you since the last scan, new followers, accounts that don't follow you back, and fans you don't follow back.",
+    "inputSchema": { "type": "object", "properties": { "limit": { "type": "number", "description": "Max accounts per list, default 5000" } } }
+  },
+  {
+    "name": "audience_report",
+    "risk": "read",
+    "description": "Progress or results of audience_scan. Lists are capped by `max` (default 200); set csv=true to also save full CSVs to Downloads.",
+    "inputSchema": { "type": "object", "properties": { "max": { "type": "number" }, "csv": { "type": "boolean" } } }
+  },
+  {
+    "name": "friendship_status",
+    "risk": "read",
+    "description": "Whether you follow / are followed by each account (by username).",
+    "inputSchema": { "type": "object", "properties": { "usernames": { "type": "array", "items": { "type": "string" } } }, "required": ["usernames"] }
+  },
+  {
+    "name": "my_stories",
+    "risk": "read",
+    "description": "Your active stories (last 24 h): id, time, type, viewer count.",
+    "inputSchema": { "type": "object", "properties": {} }
+  },
+  {
+    "name": "story_viewers",
+    "risk": "read",
+    "description": "Who viewed one of your active stories (default: the newest).",
+    "inputSchema": { "type": "object", "properties": { "story_id": { "type": "string" }, "cursor": { "type": "string" } } }
+  },
+  {
+    "name": "music_search",
+    "risk": "read",
+    "description": "Search Instagram's licensed music library. Empty query returns the 'For you' list. Returns track_id to use in publish_reel / publish_story.",
+    "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } }
+  },
+  {
+    "name": "location_search",
+    "risk": "read",
+    "description": "Search places; returns location_id for publish_post / publish_reel / publish_story.",
+    "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } }, "required": ["query"] }
+  },
+  {
+    "name": "publish_post",
+    "risk": "write",
+    "description": "Publish (or schedule) a feed post. One photo = single post, several = carousel (max 20, photos and videos). Media are local file paths or http(s) URLs.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "media": { "type": "array", "items": { "type": "string" }, "description": "File paths or URLs, in order" },
+        "caption": { "type": "string" },
+        "aspect": { "type": "string", "enum": ["original", "1:1", "4:5", "16:9"], "description": "Photo crop, default original" },
+        "tags": {
+          "type": "array",
+          "description": "People tags on photos",
+          "items": { "type": "object", "properties": { "username": { "type": "string" }, "x": { "type": "number" }, "y": { "type": "number" }, "index": { "type": "number", "description": "Carousel item (0-based), default 0" } }, "required": ["username"] }
+        },
+        "collaborators": { "type": "array", "items": { "type": "string" }, "description": "Usernames to invite as collaborators (max 5)" },
+        "location_id": { "type": "string" },
+        "hide_likes": { "type": "boolean" },
+        "disable_comments": { "type": "boolean" },
+        "schedule_at": { "type": "string", "description": "ISO date-time; Instagram publishes it then (at least 15 min ahead)" }
+      },
+      "required": ["media"]
+    }
+  },
+  {
+    "name": "publish_reel",
+    "risk": "write",
+    "description": "Publish (or schedule) a Reel with optional Instagram music (track_id from music_search) and cover frame.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "video": { "type": "string", "description": "File path or URL" },
+        "caption": { "type": "string" },
+        "track_id": { "type": "string" },
+        "cover_time": { "type": "number", "description": "Seconds into the video for the cover" },
+        "share_to_feed": { "type": "boolean", "description": "Default true" },
+        "collaborators": { "type": "array", "items": { "type": "string" } },
+        "location_id": { "type": "string" },
+        "hide_likes": { "type": "boolean" },
+        "disable_comments": { "type": "boolean" },
+        "schedule_at": { "type": "string" }
+      },
+      "required": ["video"]
+    }
+  },
+  {
+    "name": "publish_story",
+    "risk": "write",
+    "description": "Publish a photo or video (max 60 s) story to your story or Close friends, optionally with a link sticker.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "media": { "type": "string", "description": "File path or URL" },
+        "close_friends": { "type": "boolean" },
+        "link_url": { "type": "string" },
+        "fit": { "type": "string", "enum": ["fit", "fill"], "description": "Photo framing, default fit" }
+      },
+      "required": ["media"]
+    }
+  },
+  {
+    "name": "dm_inbox",
+    "risk": "read",
+    "description": "Your direct message conversations: thread id, title, participants, last activity, unread flag.",
+    "inputSchema": { "type": "object", "properties": { "limit": { "type": "number" } } }
+  },
+  {
+    "name": "dm_thread",
+    "risk": "read",
+    "description": "Recent messages of a conversation (thread id from dm_inbox).",
+    "inputSchema": { "type": "object", "properties": { "thread_id": { "type": "string" } }, "required": ["thread_id"] }
+  },
+  {
+    "name": "media_download",
+    "risk": "read",
+    "description": "Download a post, reel or carousel in original quality to the Downloads folder (by URL or shortcode).",
+    "inputSchema": { "type": "object", "properties": { "url": { "type": "string", "description": "instagram.com/p/... or /reel/... URL, or shortcode" } }, "required": ["url"] }
+  },
+  {
+    "name": "profile_download",
+    "risk": "read",
+    "description": "Download the latest posts of an account (paced) to Downloads/SocialMod/<username>/.",
+    "inputSchema": { "type": "object", "properties": { "username": { "type": "string" }, "limit": { "type": "number", "description": "Default 12, max 100" } }, "required": ["username"] }
+  }
+]

@@ -170,6 +170,8 @@ export interface UserSettings {
   enableDownload: boolean;
   imageDownload: boolean;
   storyUploader: boolean;
+  /** Let local AI agents (Claude Code, Codex…) use Instagram through the SocialMod MCP server */
+  mcpBridge: boolean;
   hideReelsTab: boolean;
   hideExploreTab: boolean;
   floatingLauncher: boolean;
@@ -203,6 +205,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   enableDownload: true,
   imageDownload: true,
   storyUploader: true,
+  mcpBridge: false,
   hideReelsTab: false,
   hideExploreTab: false,
   floatingLauncher: true,

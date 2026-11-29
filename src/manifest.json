@@ -10,7 +10,8 @@
     "downloads",
     "identity",
     "offscreen",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "alarms"
   ],
   "host_permissions": [
     "https://*.instagram.com/*",
