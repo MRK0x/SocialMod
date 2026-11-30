@@ -1778,6 +1778,280 @@ html[lang="ar"] .field-label {
 .sp-toast-warning { border-color: var(--warning); }
 .sp-toast-error { border-color: var(--danger); color: var(--danger); }
 
+/* ── Phase 4: Radar, Stories, Library & Create Views ─────────────── */
+.radar-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.radar-toolbar-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.radar-slot:empty {
+  display: none;
+}
+
+.radar-report-stack,
+.radar-list-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap);
+}
+
+.radar-chip-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.radar-action-wrap {
+  flex-wrap: wrap;
+}
+
+.radar-author-link {
+  font-weight: 600;
+  font-size: var(--fs-sm);
+  unicode-bidi: plaintext;
+}
+
+.radar-niche-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.radar-niche-row .ui-select {
+  width: auto;
+  flex: 1;
+  min-width: 140px;
+}
+
+.radar-sub-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  padding-block-start: var(--s-2);
+  border-block-start: 1px solid var(--border);
+}
+
+.radar-bullet-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  padding-inline-start: var(--s-4);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  user-select: text;
+}
+
+.radar-tools-card {
+  border-color: var(--accent-4);
+}
+
+.radar-tool-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.info-card.radar-tool-item {
+  background: var(--bg-surface);
+}
+
+.radar-ext-link {
+  text-decoration: none;
+}
+
+.radar-from-post {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  margin-inline-start: auto;
+  unicode-bidi: plaintext;
+}
+
+.radar-formula-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--accent-1);
+  border: 1px solid var(--accent-4);
+}
+
+.radar-formula-txt {
+  font-size: var(--fs-sm);
+  color: var(--text);
+  line-height: 1.5;
+  user-select: text;
+}
+
+.radar-comment-box {
+  min-height: 76px;
+  resize: vertical;
+}
+
+.radar-bank-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.radar-bank-chip {
+  appearance: none;
+  max-width: 100%;
+  min-height: 32px;
+  padding-block: var(--s-1);
+  padding-inline: 10px;
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.radar-bank-chip:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.radar-bank-chip.pinned {
+  border-color: var(--accent-5);
+  color: var(--text);
+}
+
+.radar-countdown-card {
+  border-color: var(--accent-6);
+  background: var(--accent-1);
+}
+
+.radar-countdown-preview {
+  font-size: var(--fs-sm);
+  color: var(--text);
+  padding: var(--s-2);
+  border-radius: var(--r-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  user-select: text;
+}
+
+.radar-sources-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+}
+
+.radar-src-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding-block: var(--s-1);
+  font-size: var(--fs-xs);
+}
+
+.stories-target-line {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text);
+  unicode-bidi: plaintext;
+}
+
+.stories-delay-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.stories-delay-input {
+  width: 96px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lib-top-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+.lib-search-grow {
+  flex: 1;
+  min-width: 160px;
+}
+
+.bank-entry-card.pinned {
+  border-color: var(--accent-5);
+}
+
+.bank-entry-txt {
+  font-size: var(--fs-sm);
+  color: var(--text);
+  line-height: 1.5;
+  user-select: text;
+}
+
+.hist-report-row {
+  width: 100%;
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.create-launcher-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+.create-launcher-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.create-launcher-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--r-md);
+  background: var(--accent-2);
+  color: var(--accent-8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.create-launcher-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

@@ -8,6 +8,7 @@ import { IgRateLimitError, IgWeb } from '../core/ig/web';
 import { CreatorStudio } from '../ui/creator-studio';
 import { RadarAnalyzer } from './analyzer';
 import { CommentBank } from './comment-bank';
+import { pickCommentForStyle as selectCommentForStyle } from './comment-pick';
 import { RadarReport } from './types';
 import { RadarVault } from './vault';
 
@@ -548,17 +549,7 @@ export class RadarRuntime {
   }
 
   public static pickCommentForStyle(report: RadarReport, style: RadarCommentStyle): string {
-    switch (style) {
-      case 'info':
-        return report.comments.info || report.comments.auto;
-      case 'funny':
-        return report.comments.funny || report.comments.auto;
-      case 'question':
-        return report.comments.question || report.comments.auto;
-      case 'auto':
-      default:
-        return report.comments.auto;
-    }
+    return selectCommentForStyle(report, style);
   }
 
   private static maybeScheduleAutoComment(report: RadarReport, media: ExtractedMediaData): void {

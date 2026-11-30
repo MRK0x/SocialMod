@@ -13,6 +13,8 @@ import { CommenterStoryViewer, StoryViewerStatus, formatStoryNote } from '../rad
 import { localizeError } from '../core/error-i18n';
 import { RadarReport, RadarToolKind, SavedRadarTool } from '../radar/types';
 import { RadarVault } from '../radar/vault';
+import { FloatingLauncher } from './floating-launcher';
+import { requestSidePanel } from './open-side-panel';
 
 type PanelTab = 'live' | 'tools' | 'bank' | 'stories' | 'history';
 type ToolFilter = 'all' | 'starred' | 'tools' | 'ai' | 'apps' | 'trends';
@@ -479,31 +481,51 @@ export class RadarPanel {
   }
 
   public static scanAndOpen(media?: ExtractedMediaData, cardEl?: HTMLElement | null): void {
-    this.open('live');
     if (media) {
       void RadarRuntime.scanPost(media, cardEl || null, 'manual');
-      return;
+    } else {
+      const cur = RadarRuntime.resolveCurrentTarget();
+      if (cur) {
+        void RadarRuntime.scanPost(cur.media, cur.el, 'manual');
+      }
     }
-    const cur = RadarRuntime.resolveCurrentTarget();
-    if (cur) {
-      void RadarRuntime.scanPost(cur.media, cur.el, 'manual');
-    }
+    if (this.orbBadge) this.orbBadge.classList.add('hidden');
+    requestSidePanel(
+      {
+        view: 'radar',
+        onOpened: () => {
+          FloatingLauncher.close();
+          this.close();
+        },
+      },
+      () => this.open('live')
+    );
   }
 
   /** Starts watching ALL commenters' stories for a post immediately — NO AI scan required! */
   public static watchStoriesForMedia(media?: ExtractedMediaData | null): void {
     const resolved = media || RadarRuntime.resolveCurrentTarget()?.media || null;
-    this.open('stories');
-    if (!resolved) return;
-    const kindPath = resolved.mediaType === 'video' ? 'reel' : 'p';
-    void CommenterStoryViewer.startForPost({
-      idOrCode: resolved.shortcode || resolved.id,
-      shortcode: resolved.shortcode,
-      postUrl: resolved.shortcode
-        ? `https://www.instagram.com/${kindPath}/${resolved.shortcode}/`
-        : location.href,
-      ownerUsername: resolved.owner?.username || 'instagram',
-    });
+    if (resolved) {
+      const kindPath = resolved.mediaType === 'video' ? 'reel' : 'p';
+      void CommenterStoryViewer.startForPost({
+        idOrCode: resolved.shortcode || resolved.id,
+        shortcode: resolved.shortcode,
+        postUrl: resolved.shortcode
+          ? `https://www.instagram.com/${kindPath}/${resolved.shortcode}/`
+          : location.href,
+        ownerUsername: resolved.owner?.username || 'instagram',
+      });
+    }
+    requestSidePanel(
+      {
+        view: 'stories',
+        onOpened: () => {
+          FloatingLauncher.close();
+          this.close();
+        },
+      },
+      () => this.open('stories')
+    );
   }
 
   private static mountShell(): void {
@@ -526,7 +548,19 @@ export class RadarPanel {
     this.orbBadge = this.el('span', 'orb-badge hidden', '0');
     const orbTip = this.el('span', 'orb-tip');
     this.orbBtn.append(orbRing, orbInner, this.orbBadge, orbTip);
-    this.orbBtn.addEventListener('click', () => this.toggle());
+    this.orbBtn.addEventListener('click', () => {
+      if (this.orbBadge) this.orbBadge.classList.add('hidden');
+      requestSidePanel(
+        {
+          view: 'radar',
+          onOpened: () => {
+            FloatingLauncher.close();
+            this.close();
+          },
+        },
+        () => this.toggle()
+      );
+    });
 
     // 2. Hover Quick Action Bar over any post / carousel / Reel: [Radar Scan] [Commenters' Stories]
     this.hoverBar = this.el('div', 'hover-bar hidden');
@@ -833,7 +867,18 @@ export class RadarPanel {
       edit.addEventListener('click', () => {
         RadarRuntime.cancelPendingAuto();
         this.draftByPost.set(pending.report.key, pending.text);
-        this.open('live', pending.report);
+        requestSidePanel(
+          {
+            view: 'radar',
+            reportKey: pending.report.key,
+            draftText: pending.text,
+            onOpened: () => {
+              FloatingLauncher.close();
+              this.close();
+            },
+          },
+          () => this.open('live', pending.report)
+        );
       });
 
       const cancel = this.el('button', 'chip-btn danger', c.cancelBtn);
@@ -917,13 +962,36 @@ export class RadarPanel {
         sendBtn.disabled = false;
         sendBtn.textContent = c.postBtn;
         this.commentFeedback = { key: rep.key, msg: res.error || '', error: true };
-        this.open('live', rep);
+        requestSidePanel(
+          {
+            view: 'radar',
+            reportKey: rep.key,
+            draftText: text,
+            onOpened: () => {
+              FloatingLauncher.close();
+              this.close();
+            },
+          },
+          () => this.open('live', rep)
+        );
       }
     });
 
     const openBtn = this.el('button', 'chip-btn', `${c.openReport}${rep.tools.length ? ` (${rep.tools.length})` : ''}`);
     openBtn.type = 'button';
-    openBtn.addEventListener('click', () => this.open('live', rep));
+    openBtn.addEventListener('click', () => {
+      requestSidePanel(
+        {
+          view: 'radar',
+          reportKey: rep.key,
+          onOpened: () => {
+            FloatingLauncher.close();
+            this.close();
+          },
+        },
+        () => this.open('live', rep)
+      );
+    });
 
     actions.append(sendBtn, openBtn);
     this.dockEl.append(head, tones, input, actions);

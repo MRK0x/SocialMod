@@ -437,6 +437,7 @@ export interface AiResult {
 export type TabMessage =
   | { action: 'GET_DIAGNOSTICS' } // -> DiagnosticsSnapshot & { platform: PlatformId }
   | { action: 'OPEN_STORY_COMPOSER' } // -> { ok: boolean; error?: string }
+  | { action: 'OPEN_STUDIO'; mode: 'post' | 'reel' | 'viewers' } // -> { ok: boolean; error?: string }
   | { action: 'OPEN_RADAR_PANEL'; tab?: 'live' | 'tools' | 'bank' | 'stories' | 'history' } // -> { ok: boolean; error?: string }
   | { action: 'CLOSE_FLOATING_PANEL' }; // -> { ok: true }
 

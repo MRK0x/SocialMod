@@ -1,5 +1,6 @@
 import { SettingsManager } from '../core/settings';
 import { I18n } from '../core/i18n';
+import { requestSidePanel } from './open-side-panel';
 
 /**
  * Floating side handle that opens the full SocialMod settings in an in-page panel.
@@ -29,10 +30,17 @@ export class FloatingLauncher {
 
   private static toggle(): void {
     if (this.isOpen) return this.close();
+    requestSidePanel(
+      { onOpened: () => this.close() },
+      () => this.openEmbeddedFallback()
+    );
+  }
+
+  private static openEmbeddedFallback(): void {
     this.isOpen = true;
-    // Load lazily on first open so pages that never use it pay nothing
+    // Fallback embeds the Side Panel page itself in embedded mode (Section 5)
     if (this.iframe && !this.iframe.src) {
-      this.iframe.src = chrome.runtime.getURL('popup/index.html');
+      this.iframe.src = chrome.runtime.getURL('sidepanel/index.html');
     }
     this.positionPanel();
     this.panel?.classList.add('open');

@@ -157,15 +157,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     const view = typeof message.view === 'string' ? message.view : undefined;
     const subTab = typeof message.subTab === 'string' ? message.subTab : undefined;
+    const reportKey = typeof message.reportKey === 'string' ? message.reportKey : undefined;
+    const draftText = typeof message.draftText === 'string' ? message.draftText : undefined;
+    // Call sidePanel.open synchronously inside onMessage before any await to preserve user gesture
     chrome.sidePanel
       .open({ tabId })
       .then(async () => {
+        const patch: Record<string, unknown> = {};
         if (view) {
-          const patch: Record<string, string> = { sidepanelView: view };
+          patch.sidepanelView = view;
           if (view === 'library' && subTab) patch.sidepanelLibraryTab = subTab;
           if (view === 'settings' && subTab) patch.sidepanelSettingsTab = subTab;
+        }
+        if (reportKey) {
+          patch.sidepanelRadarFocus = {
+            reportKey,
+            draftText,
+            at: Date.now(),
+          };
+        }
+        if (Object.keys(patch).length > 0) {
           await chrome.storage.local.set(patch);
-          chrome.runtime.sendMessage({ action: 'SIDE_PANEL_SHOW', view, subTab }).catch(() => {});
+        }
+        if (view || reportKey) {
+          chrome.runtime
+            .sendMessage({ action: 'SIDE_PANEL_SHOW', view, subTab, reportKey, draftText })
+            .catch(() => {});
         }
         sendResponse({ ok: true });
       })

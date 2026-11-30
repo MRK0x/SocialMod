@@ -9,6 +9,7 @@ import { ImageDownloader } from '../modules/image-downloader';
 import { MediaRegistry } from '../core/media-registry';
 import { Diagnostics } from '../core/diagnostics';
 import { Platform } from '../core/platform';
+import { CreatorStudio } from '../ui/creator-studio';
 import { StoryComposer } from '../ui/story-composer';
 import { registerMcpHandlers } from '../mcp/handlers';
 import { FloatingLauncher } from '../ui/floating-launcher';
@@ -93,6 +94,15 @@ function start(name: string, fn: () => void): void {
         }
         FloatingLauncher.close();
         StoryComposer.open();
+        sendResponse({ ok: true });
+        return;
+      case 'OPEN_STUDIO':
+        if (!isInstagram) {
+          sendResponse({ ok: false, error: 'not_instagram' });
+          return;
+        }
+        FloatingLauncher.close();
+        CreatorStudio.open(message.mode);
         sendResponse({ ok: true });
         return;
       case 'OPEN_RADAR_PANEL':

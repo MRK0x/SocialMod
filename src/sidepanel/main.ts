@@ -17,7 +17,11 @@ import { PanelAppearanceController } from './ui/appearance';
 import { CommandPalette, highlightTargetRow, PaletteItem } from './ui/command-palette';
 import { ToastManager } from './ui/toast';
 import { initAiView } from './views/ai';
+import { initCreateView } from './views/create';
+import { initLibraryView } from './views/library';
+import { initRadarView } from './views/radar';
 import { initSettingsView, SettingsSubTab } from './views/settings';
+import { initStoriesView } from './views/stories';
 
 export type PanelViewId = 'now' | 'radar' | 'stories' | 'library' | 'create' | 'ai' | 'settings';
 export type LibrarySubTab = 'tools' | 'bank' | 'history';
@@ -26,6 +30,7 @@ const PANEL_VIEWS: PanelViewId[] = ['now', 'radar', 'stories', 'library', 'creat
 const LIBRARY_SUBTABS: LibrarySubTab[] = ['tools', 'bank', 'history'];
 const VIEW_STORAGE_KEY = 'sidepanelView';
 const LIBRARY_TAB_STORAGE_KEY = 'sidepanelLibraryTab';
+const RADAR_FOCUS_STORAGE_KEY = 'sidepanelRadarFocus';
 
 if (window.top !== window) {
   document.documentElement.classList.add('embedded');
@@ -141,6 +146,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const aiCtrl = await initAiView(getLang, flash);
 
+  const radarViewEl = document.getElementById('view-radar') as HTMLElement;
+  const storiesViewEl = document.getElementById('view-stories') as HTMLElement;
+  const createViewEl = document.getElementById('view-create') as HTMLElement;
+
+  let settingsCtrl!: Awaited<ReturnType<typeof initSettingsView>>;
+
   const navigateTo = (
     view: PanelViewId,
     subTab?: LibrarySubTab | SettingsSubTab,
@@ -164,16 +175,53 @@ document.addEventListener('DOMContentLoaded', async () => {
       showLibrarySubTab(subTab as LibrarySubTab, persist);
     }
     if (view === 'settings' && subTab) {
-      settingsCtrl.showSubTab(subTab as SettingsSubTab, persist);
+      settingsCtrl?.showSubTab(subTab as SettingsSubTab, persist);
     }
-    settingsCtrl.setViewActive(view === 'settings');
+    if (view === 'stories') {
+      storiesCtrl.onViewShown();
+    }
+    settingsCtrl?.setViewActive(view === 'settings');
 
     if (persist) {
       chrome.storage.local.set({ [VIEW_STORAGE_KEY]: view }).catch(() => {});
     }
   };
 
-  const settingsCtrl = await initSettingsView({
+  const radarCtrl = initRadarView({
+    container: radarViewEl,
+    getLang,
+    bridge,
+    toast,
+    navigateTo: (view, subTab) => navigateTo(view, subTab, true),
+  });
+
+  const storiesCtrl = initStoriesView({
+    container: storiesViewEl,
+    getLang,
+    bridge,
+  });
+
+  const libraryCtrl = initLibraryView({
+    toolsPane: libPanes.tools,
+    bankPane: libPanes.bank,
+    historyPane: libPanes.history,
+    getLang,
+    toast,
+    onOpenReport: (reportKey) => {
+      navigateTo('radar', undefined, true);
+      radarCtrl.openReport(reportKey);
+    },
+  });
+
+  const createCtrl = initCreateView({
+    container: createViewEl,
+    getLang,
+    bridge,
+    tabTracker,
+    flash,
+  });
+
+  settingsCtrl = await initSettingsView({
     getLang,
     flash,
     toast,
@@ -185,9 +233,23 @@ document.addEventListener('DOMContentLoaded', async () => {
       lang = imported.language === 'en' ? 'en' : 'ar';
       aiCtrl.syncFromSettings(imported, true);
       settingsCtrl.syncFromSettings(imported, true);
+      radarCtrl.syncFromSettings(imported);
+      storiesCtrl.syncFromSettings(imported);
+      libraryCtrl.syncFromSettings(imported);
       applyLocale();
     },
   });
+
+  // Apply any pending Radar report focus requested when opening the Side Panel
+  const pendingFocus = (
+    await chrome.storage.local
+      .get(RADAR_FOCUS_STORAGE_KEY)
+      .catch(() => ({} as Record<string, unknown>))
+  )[RADAR_FOCUS_STORAGE_KEY] as { reportKey?: string; draftText?: string; at?: number } | undefined;
+  if (pendingFocus?.reportKey && Date.now() - (pendingFocus.at || 0) < 30_000) {
+    radarCtrl.openReport(pendingFocus.reportKey, pendingFocus.draftText);
+    void chrome.storage.local.remove(RADAR_FOCUS_STORAGE_KEY).catch(() => {});
+  }
 
   // Rail clicks & keyboard arrow navigation
   railBtns.forEach((btn, idx) => {
@@ -225,13 +287,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Quick-jump buttons
   document.getElementById('btn-now-settings')?.addEventListener('click', () => navigateTo('settings', 'player'));
   document.getElementById('btn-now-ai')?.addEventListener('click', () => navigateTo('ai'));
-  document.getElementById('btn-radar-settings')?.addEventListener('click', () => navigateTo('settings', 'extras'));
-  document.getElementById('btn-stories-settings')?.addEventListener('click', () => navigateTo('settings', 'extras'));
-
-  const createMsg = document.getElementById('create-msg') as HTMLElement;
-  document.getElementById('btn-create-story')?.addEventListener('click', () => {
-    void settingsCtrl.openStoryComposer(createMsg);
-  });
 
   cmdTriggerBtn.addEventListener('click', () => palette.open());
 
@@ -332,13 +387,77 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     items.push(
       {
+        id: 'act:scan-post',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActScanPost,
+        titleEn: UI_COPY.en.cmdActScanPost,
+        run: () => {
+          navigateTo('radar');
+          void radarCtrl.scanCurrentFromCommand();
+        },
+      },
+      {
+        id: 'act:watch-stories',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActWatchStories,
+        titleEn: UI_COPY.en.cmdActWatchStories,
+        run: () => {
+          navigateTo('stories');
+          void storiesCtrl.startFromCommand();
+        },
+      },
+      {
+        id: 'act:export-tools-csv',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActExportToolsCsv,
+        titleEn: UI_COPY.en.cmdActExportToolsCsv,
+        run: () => libraryCtrl.exportToolsCsv(),
+      },
+      {
+        id: 'act:export-bank-json',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActExportBankJson,
+        titleEn: UI_COPY.en.cmdActExportBankJson,
+        run: () => libraryCtrl.exportBankJson(),
+      },
+      {
         id: 'act:story',
         group: 'actions',
         titleAr: UI_COPY.ar.cmdActStory,
         titleEn: UI_COPY.en.cmdActStory,
         run: () => {
           navigateTo('create');
-          void settingsCtrl.openStoryComposer(createMsg);
+          void createCtrl.openStory();
+        },
+      },
+      {
+        id: 'act:create-post',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActCreatePost,
+        titleEn: UI_COPY.en.cmdActCreatePost,
+        run: () => {
+          navigateTo('create');
+          void createCtrl.openStudio('post');
+        },
+      },
+      {
+        id: 'act:create-reel',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActCreateReel,
+        titleEn: UI_COPY.en.cmdActCreateReel,
+        run: () => {
+          navigateTo('create');
+          void createCtrl.openStudio('reel');
+        },
+      },
+      {
+        id: 'act:story-viewers',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActStoryViewers,
+        titleEn: UI_COPY.en.cmdActStoryViewers,
+        run: () => {
+          navigateTo('create');
+          void createCtrl.openStudio('viewers');
         },
       },
       {
@@ -497,6 +616,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     toast.applyLocale();
     aiCtrl.applyLocale();
     settingsCtrl.applyLocale();
+    radarCtrl.applyLocale();
+    storiesCtrl.applyLocale();
+    libraryCtrl.applyLocale();
+    createCtrl.applyLocale();
     flash.rerenderAll();
   }
 
@@ -512,14 +635,42 @@ document.addEventListener('DOMContentLoaded', async () => {
     lang = nextLang;
     aiCtrl.syncFromSettings(nextSettings, false);
     settingsCtrl.syncFromSettings(nextSettings, false);
+    radarCtrl.syncFromSettings(nextSettings);
+    storiesCtrl.syncFromSettings(nextSettings);
+    libraryCtrl.syncFromSettings(nextSettings);
     if (langChanged) {
       applyLocale();
     }
   });
 
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg?.action === 'SIDE_PANEL_SHOW' && typeof msg.view === 'string') {
-      navigateTo(msg.view as PanelViewId, msg.subTab, true);
+    if (msg?.action === 'SIDE_PANEL_SHOW') {
+      if (typeof msg.view === 'string') {
+        navigateTo(msg.view as PanelViewId, msg.subTab, true);
+      }
+      if (typeof msg.reportKey === 'string' && msg.reportKey) {
+        radarCtrl.openReport(
+          msg.reportKey,
+          typeof msg.draftText === 'string' ? msg.draftText : undefined
+        );
+      }
+    }
+  });
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    if (changes[VIEW_STORAGE_KEY]?.newValue && changes[VIEW_STORAGE_KEY].newValue !== activeView) {
+      const nextV = changes[VIEW_STORAGE_KEY].newValue as PanelViewId;
+      if (PANEL_VIEWS.includes(nextV)) {
+        navigateTo(nextV, undefined, false);
+      }
+    }
+    const focusVal = changes[RADAR_FOCUS_STORAGE_KEY]?.newValue as
+      | { reportKey?: string; draftText?: string }
+      | undefined;
+    if (focusVal?.reportKey) {
+      radarCtrl.openReport(focusVal.reportKey, focusVal.draftText);
+      void chrome.storage.local.remove(RADAR_FOCUS_STORAGE_KEY).catch(() => {});
     }
   });
 
