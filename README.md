@@ -12,7 +12,7 @@
 ![Browsers](https://img.shields.io/badge/Chrome%20·%20Edge%20·%20Brave%20·%20Opera%20·%20Arc-supported-22c58b?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-f4f4f7?style=flat-square)
 
-[Features](#-features) · [Creator Studio](#-creator-studio) · [AI agents (MCP)](#-ai-agents-mcp) · [Install](#-install) · [How to use](#-how-to-use) · [Develop & extend](#-develop--extend) · [Roadmap](#-roadmap)
+[Features](#-features) · [Creator Studio](#-creator-studio) · [AI agents (MCP)](#-ai-agents-mcp) · [Install](#-install) · [How to use](#-how-to-use) · [Develop & extend](#-develop--extend) · [Architecture](docs/architecture.md) · [Roadmap](#-roadmap)
 
 </div>
 
@@ -288,6 +288,10 @@ SocialMod is open for development: fork it, add features, add platforms, add MCP
 npm run typecheck    # strict TypeScript
 npm run build        # bundle into dist/ (also refreshes the MCP tool snapshot)
 ```
+
+### Architecture
+
+[`docs/architecture.md`](docs/architecture.md) maps the whole extension with diagrams: the five execution contexts and the messages between them, the Commenters Story Viewer pipeline, the Radar analysis and comment-training flow, every storage key with its owner module, and where to edit each feature.
 
 ### Code map
 
