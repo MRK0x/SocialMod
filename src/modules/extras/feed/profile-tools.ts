@@ -1,5 +1,6 @@
-import { DomWatch, humanPause, ICONS, igGet, makeHost, Throttle, tr } from './common';
+import { DomWatch, humanPause, ICONS, igGet, isAr, makeHost, Throttle, tr } from './common';
 import { FeedUi } from './ui';
+import { localizeError } from '../../../core/error-i18n';
 
 const MARK = 'data-instamod-profile-tools';
 const RESERVED = new Set([
@@ -132,7 +133,7 @@ export class ProfileTools {
       if (act === 'bio') return this.copy(info.bio);
       if (act === 'followers' || act === 'following') return this.export(info, act, root);
     } catch (err: any) {
-      FeedUi.toast(String(err?.message || err), 4000);
+      FeedUi.toast(localizeError(err?.message || err, isAr() ? 'ar' : 'en'), 4000);
     }
   }
 
@@ -159,7 +160,7 @@ export class ProfileTools {
           json = await igGet(`/api/v1/friendships/${info.id}/${kind}/?${qs}`);
         } catch (err: any) {
           // Rate limit or private account: keep what we have
-          note = err?.status === 429 ? tr('توقف مؤقتاً بسبب حد إنستقرام', 'Paused by Instagram rate limit') : String(err?.message || err);
+          note = err?.status === 429 ? tr('توقف مؤقتاً بسبب حد إنستقرام', 'Paused by Instagram rate limit') : localizeError(err?.message || err, isAr() ? 'ar' : 'en');
           break;
         }
         for (const u of json.users || []) if (u?.username) names.push(u.username);

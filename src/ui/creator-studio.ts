@@ -1,4 +1,5 @@
 import { I18n } from '../core/i18n';
+import { localizeError } from '../core/error-i18n';
 import { IgError, IgWeb, PlaceRef, PostTag, TrackAudio, TrackRef, UploadedMedia, UserRef } from '../core/ig/web';
 import { StoryUploader } from '../core/story-uploader';
 import { ICON } from './story-editor/ui-copy';
@@ -856,7 +857,7 @@ export class CreatorStudio {
             list.appendChild(row);
           }
         } catch (e: any) {
-          if (my === seq) list.replaceChildren(this.el('div', 'err', e?.message || String(e)));
+          if (my === seq) list.replaceChildren(this.el('div', 'err', localizeError(e?.message || String(e), I18n.getLanguage())));
         }
       }, 350);
     });
@@ -940,7 +941,7 @@ export class CreatorStudio {
             this.render();
           } catch (e: any) {
             row.classList.remove('loading');
-            this.toast(e?.message || String(e));
+            this.toast(localizeError(e?.message || String(e), I18n.getLanguage()));
           }
         });
         const t = this.el('span', 'txt');
@@ -980,7 +981,7 @@ export class CreatorStudio {
         try {
           paint(q ? (await IgWeb.searchMusic(q)).tracks : (await IgWeb.forYouMusic()).tracks);
         } catch (e: any) {
-          list.replaceChildren(this.el('div', 'err', e?.message || String(e)));
+          list.replaceChildren(this.el('div', 'err', localizeError(e?.message || String(e), I18n.getLanguage())));
         }
       }, 350);
     });
@@ -990,7 +991,7 @@ export class CreatorStudio {
       .then((r) => {
         if (!input.value.trim()) paint(r.tracks);
       })
-      .catch((e) => list.replaceChildren(this.el('div', 'err', e?.message || String(e))));
+      .catch((e) => list.replaceChildren(this.el('div', 'err', localizeError(e?.message || String(e), I18n.getLanguage()))));
   }
 
   private static cover(t: TrackRef): HTMLElement {
@@ -1087,7 +1088,7 @@ export class CreatorStudio {
     } catch (e: any) {
       this.busy = false;
       this.root?.querySelectorAll<HTMLButtonElement>('.cta, .tab').forEach((b) => (b.disabled = false));
-      const msg = e instanceof IgError || e instanceof Error ? e.message : String(e);
+      const msg = localizeError(e instanceof IgError || e instanceof Error ? e.message : String(e), I18n.getLanguage());
       this.setStatus(`${c.failed}: ${msg}`);
       this.root?.querySelector('.status')?.classList.add('bad');
     }
@@ -1128,7 +1129,7 @@ export class CreatorStudio {
       });
       this.loadViewers(mine[0].pk, list);
     } catch (e: any) {
-      stories.replaceChildren(this.el('div', 'err', e?.message || String(e)));
+      stories.replaceChildren(this.el('div', 'err', localizeError(e?.message || String(e), I18n.getLanguage())));
     }
   }
 
@@ -1179,7 +1180,7 @@ export class CreatorStudio {
         next = r.next;
         paint();
       } catch (e: any) {
-        rows.appendChild(this.el('div', 'err', e?.message || String(e)));
+        rows.appendChild(this.el('div', 'err', localizeError(e?.message || String(e), I18n.getLanguage())));
       }
       more.disabled = false;
       more.classList.toggle('hidden', !next);
@@ -1239,8 +1240,9 @@ function mmss(ms: number): string {
 
 function timeAgo(ts: number): string {
   const m = Math.max(0, Math.round((Date.now() - ts) / 60000));
-  if (m < 60) return `${m}m`;
-  return `${Math.round(m / 60)}h`;
+  const ar = I18n.isRtl();
+  if (m < 60) return ar ? `${m} د` : `${m}m`;
+  return ar ? `${Math.round(m / 60)} س` : `${Math.round(m / 60)}h`;
 }
 
 function localInput(ts: number): string {

@@ -4,6 +4,7 @@ import { FrameCapture } from '../core/frame-capture';
 import { MlClient } from '../core/ml-client';
 import { SettingsManager } from '../core/settings';
 import { I18n } from '../core/i18n';
+import { localizeError } from '../core/error-i18n';
 import { Icons } from './icons';
 
 export class AiDrawer {
@@ -470,7 +471,7 @@ export class AiDrawer {
             : isRtl ? 'نص فقط' : 'text only';
       // Show who actually answered (Auto routing may pick a different provider)
       const who = result.via || this.PROVIDER_LABELS[settings.ai.provider] || settings.ai.provider;
-      this.statusEl!.textContent = `${who} • ${result.reason || inputLabel} • ${new Date().toLocaleTimeString()}`;
+      this.statusEl!.textContent = `${who} • ${result.reason || inputLabel} • ${new Date().toLocaleTimeString(isRtl ? 'ar-u-nu-latn' : 'en-US')}`;
       const transcriptHtml = transcript
         ? `<details class="transcript"><summary>${transcriptHeader} · ${this.escapeHtml(transcriptVia)}</summary><pre>${this.escapeHtml(transcript)}</pre></details>`
         : '';
@@ -481,7 +482,7 @@ export class AiDrawer {
       const hint = isRtl
         ? 'اربط حساباً من نافذة الإضافة ← الذكاء: ChatGPT، أو OpenRouter، أو Google Gemini (مجاني)، أو الذكاء على الجهاز.'
         : 'Connect an account in the extension popup → AI: ChatGPT, OpenRouter, Google Gemini (free), or On-device.';
-      this.outputEl!.innerHTML = `${String(err?.message || err)
+      this.outputEl!.innerHTML = `${localizeError(err?.message || err, I18n.getLanguage())
         .split('\n')
         .map((line) => `<p>${this.escapeHtml(line)}</p>`)
         .join('')}<p style="color:#8e8e93">${hint}</p>`;

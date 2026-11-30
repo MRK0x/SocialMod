@@ -1,5 +1,6 @@
 import { sha256Hex } from '../modules/extras/focus/time';
 import { SettingsManager } from '../core/settings';
+import { localizeError } from '../core/error-i18n';
 import {
   AI_KEYS_STORAGE,
   AIKeys,
@@ -119,6 +120,14 @@ const UI_COPY = {
 
     lblTheme: 'نمط الألوان',
     thDefault: 'الافتراضي',
+    thAmoled: 'أسود AMOLED',
+    thTokyo: 'طوكيو نايت',
+    thMidnight: 'منتصف الليل',
+    thDusk: 'غروب دافئ',
+    thRose: 'وردي كوارتز',
+    lblOrKey: 'مفتاح OpenRouter API',
+    phOptional: 'اختياري',
+    autoRouter: 'اختيار تلقائي (Auto Router)',
     lblFocus: 'وضع التركيز',
     tHideReels: 'إخفاء تبويب الريلز',
     dHideReels: 'إزالة رابط الريلز من القائمة الجانبية',
@@ -183,8 +192,8 @@ const UI_COPY = {
     routeNone: 'لا يوجد حساب متصل بعد. اربط حساباً من الأعلى.',
     routeUsing: 'متصل: ',
     routeNotConnected: 'هذا الحساب غير متصل، فسيُستخدم أفضل بديل متصل.',
-    lblAdvanced: 'متقدم: مفاتيح API و Endpoint مخصص',
-    bridgeNote: 'بديل: جسر ChatGPT المحلي في companion/chatgpt-bridge يعمل كـ Endpoint مخصص.',
+    lblAdvanced: 'متقدم: مفاتيح API وخادم مخصص (Endpoint)',
+    bridgeNote: 'بديل: جسر ChatGPT المحلي في companion/chatgpt-bridge يعمل كخادم مخصص.',
     lblCleanAudio: 'إزالة الموسيقى مع إبقاء الأصوات',
     cleanDesc: 'نموذج فصل صوتي يعمل على جهازك: يحذف الموسيقى ويبقي الكلام، دون رفع أي شيء. يُنزَّل مرة واحدة.',
     optClean: 'إزالة الموسيقى',
@@ -278,9 +287,9 @@ const UI_COPY = {
     geminiFreeKey: 'احصل على مفتاح مجاني',
     lblOpenaiKey: 'مفتاح OpenAI API',
     lblClaudeKey: 'مفتاح Anthropic API',
-    lblCustomBase: 'رابط الـ Endpoint (متوافق مع OpenAI)',
+    lblCustomBase: 'رابط الخادم المخصص (متوافق مع OpenAI)',
     customHint: 'يعمل مع OmniRoute و LiteLLM و Ollama و vLLM وأي خادم يدعم /chat/completions. سيطلب المتصفح إذن الوصول لهذا العنوان عند الحفظ.',
-    lblCustomKey: 'مفتاح الـ Endpoint (اختياري)',
+    lblCustomKey: 'مفتاح الخادم المخصص (اختياري)',
     lblModel: 'النموذج',
     modelHintLive: 'القائمة محدّثة من المزود مباشرة. النماذج التي تقرأ الصور تظهر أولاً.',
     modelHintStatic: 'اختر من الاقتراحات أو اكتب اسم أي نموذج.',
@@ -292,7 +301,7 @@ const UI_COPY = {
     dWebSources: 'البحث في الويب وإرفاق روابط المصادر مع التحليل',
     btnSaveAi: 'حفظ إعدادات الذكاء الاصطناعي',
     savedAi: 'تم الحفظ',
-    errInvalidUrl: 'رابط الـ Endpoint غير صالح. مثال: http://localhost:20128/v1',
+    errInvalidUrl: 'رابط الخادم المخصص غير صالح. مثال: http://localhost:20128/v1',
     errPermDenied: 'لم يتم منح إذن الوصول لهذا العنوان، لن تعمل الطلبات بدونه.',
     errNoModel: 'اكتب اسم النموذج المطلوب.',
 
@@ -468,6 +477,14 @@ const UI_COPY = {
 
     lblTheme: 'Color Theme',
     thDefault: 'Default',
+    thAmoled: 'AMOLED',
+    thTokyo: 'Tokyo Night',
+    thMidnight: 'Midnight',
+    thDusk: 'Warm Dusk',
+    thRose: 'Rose Quartz',
+    lblOrKey: 'OpenRouter API key',
+    phOptional: 'optional',
+    autoRouter: 'Auto Router',
     lblFocus: 'Focus mode',
     tHideReels: 'Hide Reels tab',
     dHideReels: 'Remove the Reels link from the sidebar',
@@ -760,7 +777,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const { mcpStatus: st } = (await chrome.storage.local.get('mcpStatus')) as { mcpStatus?: any };
     const state = st?.state || 'off';
     el.textContent =
-      state === 'connected' ? c('mcpOn') : state === 'error' ? `${c('mcpErr')} ${st.error || ''}` : state === 'connecting' ? `${c('mcpWaiting')} ${st.port || ''}` : c('mcpOff');
+      state === 'connected' ? c('mcpOn') : state === 'error' ? `${c('mcpErr')} ${localizeError(st.error || '', lang)}` : state === 'connecting' ? `${c('mcpWaiting')} ${st.port || ''}` : c('mcpOff');
     el.classList.toggle('ok', state === 'connected');
   };
   paintMcp();
@@ -802,6 +819,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
       const key = el.dataset.i18n as CopyKey;
       if (key in UI_COPY[lang]) el.textContent = c(key);
+    });
+    document.querySelectorAll<HTMLElement>('[data-i18n-placeholder]').forEach((el) => {
+      const key = el.dataset.i18nPlaceholder as CopyKey;
+      if (key in UI_COPY[lang]) el.setAttribute('placeholder', c(key));
     });
     renderOpenRouterState();
     renderModelHint();
@@ -1437,7 +1458,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       connected ? 'on' : st.state === 'error' ? 'err' : 'off'
     );
     const detail =
-      st.state === 'signing_in' ? c('cgSigningInHint') : st.state === 'error' ? st.error || '' : connected && st.limited ? c('cgLimited') : '';
+      st.state === 'signing_in' ? c('cgSigningInHint') : st.state === 'error' ? localizeError(st.error || '', lang) : connected && st.limited ? c('cgLimited') : '';
     cgDetail.textContent = detail;
     cgDetail.hidden = !detail;
     cgDetail.classList.toggle('err', st.state === 'error' || !!st.limited);
@@ -1533,7 +1554,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       ...options.map((o) => {
         const opt = document.createElement('option');
         opt.value = o.value;
-        if (o.label) opt.label = o.label;
+        const label = o.value === 'openrouter/auto' ? c('autoRouter') : o.label;
+        if (label) opt.label = label;
         return opt;
       })
     );
@@ -1565,7 +1587,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         })
         .sort((a, b) => Number(b.vision) - Number(a.vision) || Number(b.free) - Number(a.free) || a.id.localeCompare(b.id));
       openRouterCache = [
-        { value: 'openrouter/auto', label: 'Auto Router' },
+        { value: 'openrouter/auto' },
         ...rows
           .filter((r) => r.id !== 'openrouter/auto')
           .map((r) => ({ value: r.id, label: `${r.name}${r.free ? ` — ${c('free')}` : ''}${r.vision ? ' · vision' : ''}` })),
@@ -1700,12 +1722,12 @@ document.addEventListener('DOMContentLoaded', async () => {
           loadKeys();
           refreshConnections();
         } else {
-          flash(aiMsg, String(res?.error || 'Sign-in failed'), 'error', 6000);
+          flash(aiMsg, localizeError(res?.error || 'Sign-in failed', lang), 'error', 6000);
         }
       })
       .catch((err) => {
         btnOrLogin.disabled = false;
-        flash(aiMsg, String(err?.message || err), 'error', 6000);
+        flash(aiMsg, localizeError(err?.message || err, lang), 'error', 6000);
       });
   });
 
@@ -1725,9 +1747,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     btnCgLogin.disabled = true;
     try {
       const res = await chrome.runtime.sendMessage({ action: 'CHATGPT_LOGIN' });
-      if (!res?.ok) flash(aiMsg, String(res?.error || 'Sign-in failed'), 'error', 6000);
+      if (!res?.ok) flash(aiMsg, localizeError(res?.error || 'Sign-in failed', lang), 'error', 6000);
     } catch (err: any) {
-      flash(aiMsg, String(err?.message || err), 'error', 6000);
+      flash(aiMsg, localizeError(err?.message || err, lang), 'error', 6000);
     } finally {
       btnCgLogin.disabled = false;
     }
@@ -1819,7 +1841,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       refreshConnections();
       flash(aiMsg, c('ggConnectedMsg'));
     } else {
-      flash(aiMsg, String(r?.error || ''), 'error', 9000);
+      flash(aiMsg, localizeError(r?.error || '', lang), 'error', 9000);
     }
   });
 
@@ -1832,7 +1854,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       renderGoogle();
       flash(aiMsg, c('ggClientSaved'));
     } else {
-      flash(aiMsg, String(r?.error || ''), 'error', 8000);
+      flash(aiMsg, localizeError(r?.error || '', lang), 'error', 8000);
     }
   });
 
@@ -1869,7 +1891,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderBuiltin();
       });
     } catch (err: any) {
-      flash(aiMsg, String(err?.message || err), 'error', 6000);
+      flash(aiMsg, localizeError(err?.message || err, lang), 'error', 6000);
     }
     biProgressValue = null;
     await loadBuiltinStatus();
@@ -1915,7 +1937,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (provider === 'custom') loadCustomModels();
           } else flash(aiMsg, c('errPermDenied'), 'error', 6000);
         })
-        .catch((err) => flash(aiMsg, String(err?.message || err), 'error', 6000));
+        .catch((err) => flash(aiMsg, localizeError(err?.message || err, lang), 'error', 6000));
       return;
     }
 
@@ -2034,7 +2056,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         flash(toolsMsg, c('radarOpened'));
         if (window.top === window) setTimeout(() => window.close(), 500);
       } else {
-        flash(toolsMsg, String(res?.error || c('storyNoAnswer')), 'error', 5000);
+        flash(toolsMsg, res?.error ? localizeError(res.error, lang) : c('storyNoAnswer'), 'error', 5000);
       }
     } catch {
       flash(toolsMsg, c('storyNoAnswer'), 'error', 5000);
@@ -2061,7 +2083,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         flash(toolsMsg, c('storyOpened'));
         if (window.top === window) setTimeout(() => window.close(), 600);
       } else {
-        flash(toolsMsg, String(res?.error || c('storyNoAnswer')), 'error', 5000);
+        flash(toolsMsg, res?.error ? localizeError(res.error, lang) : c('storyNoAnswer'), 'error', 5000);
       }
     } catch {
       flash(toolsMsg, c('storyNoAnswer'), 'error', 5000);

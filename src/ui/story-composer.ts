@@ -1,5 +1,6 @@
 import { SettingsManager } from '../core/settings';
 import { I18n } from '../core/i18n';
+import { localizeError } from '../core/error-i18n';
 import { MusicTrack, PlaceResult, StoryUploader, StoryUploadError, UploadProgress } from '../core/story-uploader';
 import { StoryEditor } from './story-editor/editor';
 import { CreatorStudio } from './creator-studio';
@@ -505,7 +506,7 @@ export class StoryComposer {
         this.editor = this.makeEditor(canvas, { kind: 'video', video: v });
       }
     } catch (err: any) {
-      return this.setPickerError(err?.message || c.unsupported);
+      return this.setPickerError(err?.message ? localizeError(err.message, I18n.getLanguage()) : c.unsupported);
     }
 
     this.file = file;
@@ -983,7 +984,7 @@ export class StoryComposer {
           await fn();
           this.closeSheet();
         } catch (e: any) {
-          showErr(e?.message || String(e));
+          showErr(localizeError(e?.message || String(e), I18n.getLanguage()));
         }
       });
     const commitPill = (patch: Partial<PillLayer>, create: () => void) => {
@@ -1063,7 +1064,7 @@ export class StoryComposer {
             results.appendChild(b);
           }
         } catch (e: any) {
-          showErr(e?.message || String(e));
+          showErr(localizeError(e?.message || String(e), I18n.getLanguage()));
         }
       };
       i.addEventListener('input', () => {
@@ -1199,7 +1200,7 @@ export class StoryComposer {
         status.textContent = '';
         // The preview still works as a fallback
         if (t.audioUrl) this.buildTrackConfig(body, t);
-        else this.showToast(err?.message || String(err));
+        else this.showToast(localizeError(err?.message || String(err), I18n.getLanguage()));
       }
     };
 
@@ -1214,7 +1215,7 @@ export class StoryComposer {
       } catch (err: any) {
         status.textContent = '';
         const box = this.el('div', 'error');
-        box.textContent = `${c.musicRefused} ${err?.message || String(err)}`;
+        box.textContent = `${c.musicRefused} ${localizeError(err?.message || String(err), I18n.getLanguage())}`;
         results.appendChild(box);
       }
     };
@@ -1345,7 +1346,7 @@ export class StoryComposer {
       wrap.append(head, r);
       body.appendChild(wrap);
     };
-    const sec = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+    const sec = (ms: number) => `${(ms / 1000).toFixed(1)}${I18n.isRtl() ? ' ث' : 's'}`;
     const pct = (v: number) => `${Math.round(v * 100)}%`;
     range(c.musicStart, 0, Math.max(0, t.durationMs - 5000), 500, cur.startMs, sec, (v) => (cur.startMs = v));
     if (t.highlightsMs && t.highlightsMs.length > 1) {
@@ -1615,7 +1616,7 @@ export class StoryComposer {
       this.busy = false;
       this.setStatus(null);
       this.q('.pv-note').classList.add('hidden');
-      const msg = err instanceof RecorderUnsupportedError ? c.noRecorder : err?.message || String(err);
+      const msg = err instanceof RecorderUnsupportedError ? c.noRecorder : localizeError(err?.message || String(err), I18n.getLanguage());
       this.setPreviewError(`${c.failed}: ${msg}`);
       if (err instanceof StoryUploadError && err.withStickers && withStickers) this.q('.pv-retry').classList.remove('hidden');
       (this.q('.pv-publish') as HTMLButtonElement).disabled = false;

@@ -1,6 +1,8 @@
 import { Diagnostics } from '../core/diagnostics';
 import { IgUserStoryReel, IgWeb } from '../core/ig/web';
 import { SettingsManager } from '../core/settings';
+import { localizeError } from '../core/error-i18n';
+import type { Language } from '../types';
 
 export interface ViewedStoryLogEntry {
   userId: string;
@@ -43,8 +45,78 @@ export interface StoryViewerStatus {
     slideTotal: number;
   };
   ghostBypassed: boolean;
-  message?: string;
-  error?: string;
+  /** Progress/result note, rendered in the CURRENT UI language by `formatStoryNote` */
+  note?: StoryNote;
+  /** Failure note (phase 'error'), also rendered at display time */
+  errorNote?: StoryNote;
+}
+
+/**
+ * Status text is stored as a code + numbers, never as a finished sentence, so switching
+ * the UI language re-renders it correctly (a stored Arabic sentence would leak into the
+ * English UI and vice versa).
+ */
+export type StoryNote =
+  | { code: 'signIn' }
+  | { code: 'fetchingComments' }
+  | { code: 'fetchingCommentsProgress'; fetched: number; page: number }
+  | { code: 'foundCommenters'; count: number }
+  | { code: 'noCommenters' }
+  | { code: 'checking'; done: number; total: number; found: number; failed: number }
+  | { code: 'checkFailed'; reason: string }
+  | { code: 'allSeen'; checked: number; seenAccounts: number }
+  | { code: 'noneActive'; checked: number; total: number; failed: number }
+  | { code: 'viewing'; slides: number; accounts: number }
+  | { code: 'completed'; slides: number; accounts: number }
+  | { code: 'raw'; text: string };
+
+export function formatStoryNote(note: StoryNote | undefined, lang: Language): string {
+  if (!note) return '';
+  const ar = lang === 'ar';
+  switch (note.code) {
+    case 'signIn':
+      return ar ? 'سجّل الدخول إلى إنستقرام أولاً.' : 'Please sign in to Instagram first.';
+    case 'fetchingComments':
+      return ar ? 'جاري سحب كل المعلّقين على المنشور…' : 'Fetching all post commenters…';
+    case 'fetchingCommentsProgress':
+      return ar
+        ? `جاري سحب كل المعلّقين… (${note.fetched} تعليق · دفعة ${note.page})`
+        : `Fetching all commenters… (${note.fetched} comments · batch ${note.page})`;
+    case 'foundCommenters':
+      return ar
+        ? `تم العثور على ${note.count} معلّق — جاري فحص الستوريات النشطة…`
+        : `Found ${note.count} commenters — checking active stories…`;
+    case 'noCommenters':
+      return ar ? 'لم يتم العثور على معلّقين في هذا المنشور.' : 'No commenters found on this post.';
+    case 'checking':
+      return ar
+        ? `فحص الستوريات: ${note.done} / ${note.total} معلّق · ${note.found} لديهم ستوري${note.failed ? ` · فشل ${note.failed}` : ''}`
+        : `Checking stories: ${note.done} / ${note.total} commenters · ${note.found} with stories${note.failed ? ` · ${note.failed} failed` : ''}`;
+    case 'checkFailed': {
+      const reason = localizeError(note.reason, lang) || (ar ? 'خطأ غير معروف' : 'unknown error');
+      return ar
+        ? `تعذّر فحص الستوريات (${reason}). حدّث صفحة إنستقرام وحاول مرة ثانية.`
+        : `Could not check stories (${reason}). Reload Instagram and try again.`;
+    }
+    case 'allSeen':
+      return ar
+        ? `تم فحص ${note.checked} معلّق · ${note.seenAccounts} لديهم ستوري لكنها مشاهدة مسبقاً (اضغط مسح السجل لإعادة المشاهدة).`
+        : `Checked ${note.checked} commenters · ${note.seenAccounts} have stories you already viewed (press Clear to view again).`;
+    case 'noneActive':
+      return ar
+        ? `تم فحص ${note.checked} من ${note.total} معلّق — لا أحد منهم لديه ستوري ظاهر لك حالياً${note.failed ? ` (فشل فحص ${note.failed})` : ''}.`
+        : `Checked ${note.checked} of ${note.total} commenters — none has a story visible to you right now${note.failed ? ` (${note.failed} failed)` : ''}.`;
+    case 'viewing':
+      return ar
+        ? `جاري مشاهدة ${note.slides} ستوري لـ ${note.accounts} معلّق…`
+        : `Viewing ${note.slides} stories across ${note.accounts} commenters…`;
+    case 'completed':
+      return ar
+        ? `اكتملت المشاهدة: ${note.slides} ستوري لـ ${note.accounts} معلّق ✓`
+        : `Completed: viewed ${note.slides} stories across ${note.accounts} commenters ✓`;
+    case 'raw':
+      return localizeError(note.text, lang);
+  }
 }
 
 interface StoredStoryLedger {
@@ -292,12 +364,11 @@ export class CommenterStoryViewer {
       this.stop();
     }
 
-    const isAr = SettingsManager.get().language === 'ar';
     const myId = IgWeb.myId();
     if (!myId) {
       this.updateStatus({
         phase: 'error',
-        error: isAr ? 'يجب تسجيل الدخول إلى إنستقرام أولاً.' : 'Please sign in to Instagram first.',
+        errorNote: { code: 'signIn' },
       });
       return;
     }
@@ -329,8 +400,8 @@ export class CommenterStoryViewer {
       delaySeconds: configuredDelay,
       currentUser: undefined,
       ghostBypassed: false,
-      message: isAr ? 'جاري سحب كل المعلّقين على المنشور…' : 'Fetching all post commenters…',
-      error: undefined,
+      note: { code: 'fetchingComments' },
+      errorNote: undefined,
     });
 
     const isStopped = () => this.cancelled || token !== this.runToken;
@@ -346,9 +417,7 @@ export class CommenterStoryViewer {
         onPage: (fetched, page) => {
           this.updateStatus({
             commentsFetched: fetched,
-            message: isAr
-              ? `جاري سحب كل المعلّقين… (${fetched} تعليق · دفعة ${page})`
-              : `Fetching all commenters… (${fetched} comments · batch ${page})`,
+            note: { code: 'fetchingCommentsProgress', fetched, page },
           });
         },
       });
@@ -375,15 +444,13 @@ export class CommenterStoryViewer {
         commentersFound: uniqueUsers.length,
         commentersChecked: 0,
         commentersFailed: 0,
-        message: isAr
-          ? `تم العثور على ${uniqueUsers.length} معلّق — جاري فحص الستوريات النشطة…`
-          : `Found ${uniqueUsers.length} commenters — checking active stories…`,
+        note: { code: 'foundCommenters', count: uniqueUsers.length },
       });
 
       if (!uniqueUsers.length) {
         this.updateStatus({
           phase: 'done',
-          message: isAr ? 'لم يتم العثور على معلّقين في هذا المنشور.' : 'No commenters found on this post.',
+          note: { code: 'noCommenters' },
         });
         return;
       }
@@ -399,9 +466,7 @@ export class CommenterStoryViewer {
               commentersChecked: checked,
               commentersFailed: failed,
               activeAccounts: found,
-              message: isAr
-                ? `فحص الستوريات: ${checked + failed} / ${total} معلّق · ${found} لديهم ستوري${failed ? ` · فشل ${failed}` : ''}`
-                : `Checking stories: ${checked + failed} / ${total} commenters · ${found} with stories${failed ? ` · ${failed} failed` : ''}`,
+              note: { code: 'checking', done: checked + failed, total, found, failed },
             });
           },
         }
@@ -411,9 +476,7 @@ export class CommenterStoryViewer {
       if (!isStopped() && discovery.checked === 0 && discovery.failed > 0) {
         this.updateStatus({
           phase: 'error',
-          error: isAr
-            ? `تعذّر فحص الستوريات (${discovery.error || 'خطأ غير معروف'}). حدّث صفحة إنستقرام وحاول مرة ثانية.`
-            : `Could not check stories (${discovery.error || 'unknown error'}). Reload Instagram and try again.`,
+          errorNote: { code: 'checkFailed', reason: discovery.error || '' },
         });
         return;
       }
@@ -445,14 +508,10 @@ export class CommenterStoryViewer {
       if (!queue.length) {
         this.updateStatus({
           phase: 'done',
-          message:
+          note:
             alreadySeenAccounts > 0
-              ? isAr
-                ? `تم فحص ${uniqueUsers.length} معلّق · ${alreadySeenAccounts} لديهم ستوري لكنها مشاهدة مسبقاً (اضغط مسح السجل لإعادة المشاهدة).`
-                : `Checked ${uniqueUsers.length} commenters · ${alreadySeenAccounts} have stories already viewed earlier.`
-              : isAr
-                ? `تم فحص ${discovery.checked} من ${uniqueUsers.length} معلّق — لا أحد منهم لديه ستوري ظاهر لك حالياً${discovery.failed ? ` (فشل فحص ${discovery.failed})` : ''}.`
-                : `Checked ${discovery.checked} of ${uniqueUsers.length} commenters — none has a story visible to you right now${discovery.failed ? ` (${discovery.failed} failed)` : ''}.`,
+              ? { code: 'allSeen', checked: discovery.checked, seenAccounts: alreadySeenAccounts }
+              : { code: 'noneActive', checked: discovery.checked, total: uniqueUsers.length, failed: discovery.failed },
         });
         return;
       }
@@ -466,9 +525,7 @@ export class CommenterStoryViewer {
 
       this.updateStatus({
         phase: 'viewing',
-        message: isAr
-          ? `جاري مشاهدة ${totalSlides} ستوري لـ ${queue.length} معلّق…`
-          : `Viewing ${totalSlides} stories across ${queue.length} commenters…`,
+        note: { code: 'viewing', slides: totalSlides, accounts: queue.length },
       });
 
       let accountsDone = 0;
@@ -542,9 +599,7 @@ export class CommenterStoryViewer {
         this.updateStatus({
           phase: 'done',
           currentUser: undefined,
-          message: isAr
-            ? `اكتملت المشاهدة: ${slidesViewed} ستوري لـ ${accountsDone} معلّق ✓`
-            : `Completed: viewed ${slidesViewed} stories across ${accountsDone} commenters ✓`,
+          note: { code: 'completed', slides: slidesViewed, accounts: accountsDone },
         });
       }
     } catch (err: any) {
@@ -552,7 +607,7 @@ export class CommenterStoryViewer {
         this.updateStatus({
           phase: 'error',
           currentUser: undefined,
-          error: err?.message || String(err),
+          errorNote: { code: 'raw', text: err?.message || String(err) },
         });
       }
     } finally {

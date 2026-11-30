@@ -9,7 +9,8 @@ import { MediaRegistry } from '../core/media-registry';
 import { RadarAnalyzer } from '../radar/analyzer';
 import { CommentBank } from '../radar/comment-bank';
 import { RadarLiveStatus, RadarRuntime } from '../radar/runtime';
-import { CommenterStoryViewer, StoryViewerStatus } from '../radar/story-viewer';
+import { CommenterStoryViewer, StoryViewerStatus, formatStoryNote } from '../radar/story-viewer';
+import { localizeError } from '../core/error-i18n';
 import { RadarReport, RadarToolKind, SavedRadarTool } from '../radar/types';
 import { RadarVault } from '../radar/vault';
 
@@ -39,8 +40,8 @@ const COPY = {
     hoverScan: 'فحص بالرادار',
     hoverReady: 'تقرير الرادار ✓',
     hoverStories: 'ستوريات',
-    aiModeManual: 'AI: يدوي',
-    aiModeAuto: 'AI: تلقائي',
+    aiModeManual: 'الذكاء: يدوي',
+    aiModeAuto: 'الذكاء: تلقائي',
     tabLive: 'المنشور',
     tabTools: 'الأدوات',
     tabBank: 'التدريب',
@@ -75,6 +76,7 @@ const COPY = {
     storiesNoTarget: 'توقّف على أي منشور أو ريلز على إنستقرام أولاً ثم اضغط تحديث.',
     storiesDelayLbl: 'الفاصل بين كل مشاهدة وأخرى (ثانية)',
     storiesDelayUnit: 'ثانية',
+    secShort: 'ث',
     storiesRefreshTarget: 'تحديث المنشور',
     storiesStart: 'مشاهدة كل ستوريات المعلّقين الآن',
     storiesPause: 'إيقاف مؤقت',
@@ -83,6 +85,7 @@ const COPY = {
     storiesFound: 'معلّق',
     storiesActive: 'لديهم ستوري',
     storiesChecked: 'تم فحصهم',
+    errorGeneric: 'حدث خطأ. حاول مرة أخرى.',
     storiesFailed: 'فشل فحصهم',
     storiesViewed: 'ستوري مشاهدة',
     storiesSlideOf: 'ستوري',
@@ -90,6 +93,7 @@ const COPY = {
     storiesLogTitle: 'سجل الستوريات المشاهدة مؤخراً',
     storiesEmptyLog: 'لم تشاهد ستوريات المعلّقين بعد.',
     storiesSlidesWord: 'ستوري',
+    storiesSlideWord: 'ستوري',
     noAiTitle: 'اربط حساب ذكاء اصطناعي أولاً',
     noAiSub: 'افتح إعدادات SocialMod ← تبويب AI وسجّل دخولك في Gemini أو OpenRouter أو ChatGPT ليبدأ الرادار تلقائياً.',
     idleTitle: 'الرادار جاهز للالتقاط',
@@ -140,7 +144,7 @@ const COPY = {
     fltStar: '★ المفضلة',
     fltTools: 'أدوات ومواقع',
     fltAi: 'ذكاء اصطناعي',
-    fltApps: 'تطبيقات وRepos',
+    fltApps: 'تطبيقات ومستودعات',
     fltTrends: 'ترندات',
     exportCsv: 'تصدير CSV',
     emptyTools: 'خزنة الأدوات فارغة حالياً. سيلتقط الرادار أي أداة أو موقع يظهر في المنشورات ويحفظه هنا تلقائياً.',
@@ -164,7 +168,7 @@ const COPY = {
     openReport: 'التقرير الكامل',
     kindLabels: {
       tool: 'أداة',
-      ai_model: 'نموذج AI',
+      ai_model: 'نموذج ذكاء اصطناعي',
       website: 'موقع',
       app: 'تطبيق',
       repo: 'مستودع كود',
@@ -216,6 +220,7 @@ const COPY = {
     storiesNoTarget: 'Focus any Instagram post or Reel first, then click refresh.',
     storiesDelayLbl: 'Delay between each story view (seconds)',
     storiesDelayUnit: 'sec',
+    secShort: 's',
     storiesRefreshTarget: 'Refresh post',
     storiesStart: 'Watch all commenters’ stories now',
     storiesPause: 'Pause',
@@ -224,6 +229,7 @@ const COPY = {
     storiesFound: 'commenters',
     storiesActive: 'with stories',
     storiesChecked: 'checked',
+    errorGeneric: 'Something went wrong. Try again.',
     storiesFailed: 'check failed',
     storiesViewed: 'slides viewed',
     storiesSlideOf: 'slide',
@@ -231,6 +237,7 @@ const COPY = {
     storiesLogTitle: 'Recently Viewed Commenters',
     storiesEmptyLog: 'No commenter stories viewed yet.',
     storiesSlidesWord: 'stories',
+    storiesSlideWord: 'story',
     noAiTitle: 'Connect an AI provider first',
     noAiSub: 'Open SocialMod settings → AI tab and sign in with Gemini, OpenRouter, or ChatGPT so the Radar can analyze posts.',
     idleTitle: 'Radar armed and listening',
@@ -359,9 +366,9 @@ export class RadarPanel {
   private static toolFilter: ToolFilter = 'all';
   private static hoveredArticle: HTMLElement | null = null;
   private static hoveredMedia: ExtractedMediaData | null = null;
-  private static commentFeedback: { key: string; msg: string; error?: boolean } | null = null;
+  private static commentFeedback: { key: string; msg: string; posted?: boolean; error?: boolean } | null = null;
   private static harvestBusyKey = '';
-  private static harvestFeedback: { key: string; msg: string; error?: boolean } | null = null;
+  private static harvestFeedback: { key: string; msg?: string; added?: number; total?: number; error?: boolean } | null = null;
   private static bankNicheId = 'comedy';
   private static bankQuery = '';
   private static showNewNicheForm = false;
@@ -909,7 +916,7 @@ export class RadarPanel {
       } else {
         sendBtn.disabled = false;
         sendBtn.textContent = c.postBtn;
-        this.commentFeedback = { key: rep.key, msg: res.error || 'Error', error: true };
+        this.commentFeedback = { key: rep.key, msg: res.error || '', error: true };
         this.open('live', rep);
       }
     });
@@ -1020,7 +1027,7 @@ export class RadarPanel {
       container.appendChild(banner);
     } else if (st.phase === 'error' && st.error) {
       const errBox = this.el('div', 'err-banner');
-      errBox.textContent = st.error;
+      errBox.textContent = localizeError(st.error, I18n.getLanguage());
       container.appendChild(errBox);
     }
 
@@ -1129,15 +1136,9 @@ export class RadarPanel {
       const res = await RadarRuntime.harvestPostComments(rep, nicheSel.value, 3, 75);
       this.harvestBusyKey = '';
       if (res.ok) {
-        this.harvestFeedback = {
-          key: rep.key,
-          msg:
-            res.added > 0
-              ? `${c.harvestDone} +${res.added} (${res.totalInNiche})`
-              : `${c.harvestNone} (${res.totalInNiche})`,
-        };
+        this.harvestFeedback = { key: rep.key, added: res.added, total: res.totalInNiche };
       } else {
-        this.harvestFeedback = { key: rep.key, msg: res.error || 'Error', error: true };
+        this.harvestFeedback = { key: rep.key, msg: res.error || '', error: true };
       }
       this.renderDrawerBody();
     });
@@ -1164,7 +1165,11 @@ export class RadarPanel {
         this.el(
           'div',
           `fb-msg${this.harvestFeedback.error ? ' err' : ' ok'}`,
-          this.harvestFeedback.msg
+          this.harvestFeedback.error
+            ? localizeError(this.harvestFeedback.msg || c.errorGeneric, I18n.getLanguage())
+            : (this.harvestFeedback.added || 0) > 0
+              ? `${c.harvestDone} +${this.harvestFeedback.added} (${this.harvestFeedback.total ?? 0})`
+              : `${c.harvestNone} (${this.harvestFeedback.total ?? 0})`
         )
       );
     }
@@ -1405,8 +1410,8 @@ export class RadarPanel {
       const res = await RadarRuntime.sendComment(rep, text, this.selectedStyle, 'manual');
       this.postingBusy = false;
       this.commentFeedback = res.ok
-        ? { key: rep.key, msg: c.postedBadge }
-        : { key: rep.key, msg: res.error || 'Failed', error: true };
+        ? { key: rep.key, msg: '', posted: true }
+        : { key: rep.key, msg: res.error || '', error: true };
       this.renderDrawerBody(rep);
     });
 
@@ -1439,7 +1444,15 @@ export class RadarPanel {
     sec.appendChild(actRow);
 
     if (this.commentFeedback && this.commentFeedback.key === rep.key) {
-      const fb = this.el('div', `fb-msg${this.commentFeedback.error ? ' err' : ' ok'}`, this.commentFeedback.msg);
+      const fb = this.el(
+        'div',
+        `fb-msg${this.commentFeedback.error ? ' err' : ' ok'}`,
+        this.commentFeedback.error
+          ? localizeError(this.commentFeedback.msg || c.errorGeneric, I18n.getLanguage())
+          : this.commentFeedback.posted
+            ? c.postedBadge
+            : this.commentFeedback.msg
+      );
       sec.appendChild(fb);
     }
 
@@ -1626,7 +1639,7 @@ export class RadarPanel {
     qRow.append(
       this.el('span', 'm-chip', `${c.quotaHour}: ${quota.hourUsed}/${quota.hourMax}`),
       this.el('span', 'm-chip', `${c.quotaDay}: ${quota.dayUsed}/${quota.dayMax}`),
-      this.el('span', 'm-chip', `${c.quotaCooldown}: ${quota.cooldownLeftSec}s`)
+      this.el('span', 'm-chip', `${c.quotaCooldown}: ${quota.cooldownLeftSec}${c.secShort}`)
     );
     qCard.appendChild(qRow);
     if (quota.circuitBrokenUntil > 0) {
@@ -2010,7 +2023,7 @@ export class RadarPanel {
     const unit = this.el('span', 'muted-txt small-txt', c.storiesDelayUnit);
     const presetRow = this.el('div', 'tone-row compact');
     for (const sec of [0.5, 1, 2, 3, 5, 10]) {
-      const p = this.el('button', `tone-pill${currentDelay === sec ? ' on' : ''}`, `${sec}s`);
+      const p = this.el('button', `tone-pill${currentDelay === sec ? ' on' : ''}`, `${sec}${c.secShort}`);
       p.type = 'button';
       p.addEventListener('click', () => saveDelay(sec));
       presetRow.appendChild(p);
@@ -2057,12 +2070,13 @@ export class RadarPanel {
       if (st.targetLabel) {
         progCard.appendChild(this.el('div', 'sub-lbl', st.targetLabel));
       }
-      if (st.error) {
-        progCard.appendChild(this.el('div', 'err-banner', st.error));
-      } else if (st.message) {
+      const lang = I18n.getLanguage();
+      if (st.errorNote) {
+        progCard.appendChild(this.el('div', 'err-banner', formatStoryNote(st.errorNote, lang)));
+      } else if (st.note) {
         const msgBox = this.el('div', `state-banner${running ? ' scanning' : ''}`);
         if (running && st.phase !== 'paused') msgBox.appendChild(this.el('span', 'spinner'));
-        msgBox.appendChild(this.el('span', '', st.message));
+        msgBox.appendChild(this.el('span', '', formatStoryNote(st.note, lang)));
         progCard.appendChild(msgBox);
       }
 
@@ -2128,9 +2142,9 @@ export class RadarPanel {
         a.href = `https://www.instagram.com/${encodeURIComponent(entry.username)}/`;
         a.target = '_blank';
         a.rel = 'noopener noreferrer';
-        const pill = this.el('span', 'pill-tag trained', `${entry.slidesViewed} ${c.storiesSlidesWord}`);
+        const pill = this.el('span', 'pill-tag trained', `${entry.slidesViewed} ${entry.slidesViewed === 1 ? c.storiesSlideWord : c.storiesSlidesWord}`);
         top.append(a, pill);
-        const dt = new Date(entry.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const dt = new Date(entry.at).toLocaleTimeString(I18n.isRtl() ? 'ar-u-nu-latn' : 'en-US', { hour: '2-digit', minute: '2-digit' });
         row.append(top, this.el('div', 'muted-txt small-txt', dt));
         logList.appendChild(row);
       }
