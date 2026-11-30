@@ -1,6 +1,8 @@
 import { DomWatch, humanPause, ICONS, igGet, isAr, makeHost, Throttle, tr } from './common';
 import { FeedUi } from './ui';
 import { localizeError } from '../../../core/error-i18n';
+import { emitBridgeEvent } from '../../../sidepanel/bridge-content';
+import type { BridgeProfileToolsStatus } from '../../../sidepanel/bridge-types';
 
 const MARK = 'data-instamod-profile-tools';
 const RESERVED = new Set([
@@ -36,6 +38,48 @@ export class ProfileTools {
   private static throttle = new Throttle(() => this.scan(), 400);
   private static cache = new Map<string, ProfileInfo>();
   private static exporting: { cancel: boolean } | null = null;
+  private static bridgeStatus: BridgeProfileToolsStatus = { state: 'idle' };
+
+  public static getBridgeStatus(): BridgeProfileToolsStatus {
+    return this.bridgeStatus;
+  }
+
+  private static setBridgeStatus(next: BridgeProfileToolsStatus): void {
+    this.bridgeStatus = next;
+    emitBridgeEvent('profileTools.status', next);
+  }
+
+  public static async copyField(field: 'username' | 'name' | 'bio'): Promise<{ text: string }> {
+    const username = this.profileUsername();
+    if (!username) throw new Error('Open an Instagram profile first.');
+    let text = '';
+    if (field === 'username') {
+      text = username;
+    } else {
+      const info = await this.info(username);
+      text = field === 'name' ? info.fullName : info.bio;
+    }
+    if (!text) throw new Error('Nothing to copy.');
+    await navigator.clipboard?.writeText(text).catch(() => {});
+    return { text };
+  }
+
+  public static async exportFromBridge(kind: 'followers' | 'following'): Promise<{ started: boolean }> {
+    const username = this.profileUsername();
+    if (!username) throw new Error('Open an Instagram profile first.');
+    if (this.exporting) return { started: true };
+    const info = await this.info(username);
+    const existingHost = document.querySelector<HTMLElement>(`[${MARK}]`);
+    const root = existingHost?.shadowRoot || null;
+    void this.export(info, kind, root);
+    return { started: true };
+  }
+
+  public static stopExportFromBridge(): void {
+    if (this.exporting) {
+      this.exporting.cancel = true;
+    }
+  }
 
   public static start(): void {
     if (this.active) return;
@@ -109,7 +153,7 @@ export class ProfileTools {
     if (hit) return hit;
     const json = await igGet(`/api/v1/users/web_profile_info/?username=${encodeURIComponent(username)}`);
     const u = json?.data?.user;
-    if (!u?.id) throw new Error(tr('تعذر جلب بيانات الحساب', 'Could not load the profile'));
+    if (!u?.id) throw new Error('Could not load the profile.');
     const info: ProfileInfo = { id: String(u.id), username: u.username || username, fullName: u.full_name || '', bio: u.biography || '' };
     this.cache.set(username.toLowerCase(), info);
     return info;
@@ -137,19 +181,24 @@ export class ProfileTools {
     }
   }
 
-  private static async export(info: ProfileInfo, kind: 'followers' | 'following', root: ShadowRoot): Promise<void> {
+  private static async export(
+    info: ProfileInfo,
+    kind: 'followers' | 'following',
+    root: ShadowRoot | null
+  ): Promise<void> {
     if (this.exporting) return;
     const job = { cancel: false };
     this.exporting = job;
-    const status = root.querySelector('.status') as HTMLElement;
-    const stopBtn = root.querySelector('[data-act="stop"]') as HTMLButtonElement;
-    const exportBtns = root.querySelectorAll<HTMLButtonElement>('[data-act="followers"], [data-act="following"]');
-    exportBtns.forEach((b) => (b.disabled = true));
-    stopBtn.hidden = false;
+    const status = root?.querySelector('.status') as HTMLElement | null;
+    const stopBtn = root?.querySelector('[data-act="stop"]') as HTMLButtonElement | null;
+    const exportBtns = root?.querySelectorAll<HTMLButtonElement>('[data-act="followers"], [data-act="following"]');
+    exportBtns?.forEach((b) => (b.disabled = true));
+    if (stopBtn) stopBtn.hidden = false;
+    this.setBridgeStatus({ state: 'exporting', kind, count: 0 });
 
     const names: string[] = [];
     let maxId = '';
-    let note = '';
+    let rawWarning = '';
     try {
       for (let page = 0; page < 1000 && !job.cancel; page++) {
         const qs = new URLSearchParams({ count: '50' });
@@ -160,28 +209,43 @@ export class ProfileTools {
           json = await igGet(`/api/v1/friendships/${info.id}/${kind}/?${qs}`);
         } catch (err: any) {
           // Rate limit or private account: keep what we have
-          note = err?.status === 429 ? tr('توقف مؤقتاً بسبب حد إنستقرام', 'Paused by Instagram rate limit') : localizeError(err?.message || err, isAr() ? 'ar' : 'en');
+          rawWarning = err?.status === 429 ? 'Paused by Instagram rate limit.' : String(err?.message || err);
           break;
         }
         for (const u of json.users || []) if (u?.username) names.push(u.username);
-        status.textContent = tr(`تم جلب ${names.length}...`, `Fetched ${names.length}...`);
+        if (status) {
+          status.textContent = tr(`تم جلب ${names.length}...`, `Fetched ${names.length}...`);
+        }
+        this.setBridgeStatus({ state: 'exporting', kind, count: names.length });
         maxId = json.next_max_id ? String(json.next_max_id) : '';
         if (!maxId || names.length >= MAX_USERS) break;
         await humanPause(900, 700);
       }
     } finally {
       this.exporting = null;
-      exportBtns.forEach((b) => (b.disabled = false));
-      stopBtn.hidden = true;
+      exportBtns?.forEach((b) => (b.disabled = false));
+      if (stopBtn) stopBtn.hidden = true;
     }
 
+    const localizedWarn = rawWarning ? localizeError(rawWarning, isAr() ? 'ar' : 'en') : '';
     const unique = Array.from(new Set(names)).slice(0, MAX_USERS);
     if (!unique.length) {
-      status.textContent = note || tr('لا توجد نتائج', 'Nothing found');
+      if (status) {
+        status.textContent = localizedWarn || tr('لا توجد نتائج', 'Nothing found');
+      }
+      this.setBridgeStatus({ state: 'empty', warning: rawWarning || undefined });
       return;
     }
     this.download(`${info.username}_${kind}_${unique.length}.txt`, unique.join('\n') + '\n');
-    status.textContent = `${tr(`تم تصدير ${unique.length}`, `Exported ${unique.length}`)}${note ? ` · ${note}` : ''}`;
+    if (status) {
+      status.textContent = `${tr(`تم تصدير ${unique.length}`, `Exported ${unique.length}`)}${localizedWarn ? ` · ${localizedWarn}` : ''}`;
+    }
+    this.setBridgeStatus({
+      state: 'done',
+      kind,
+      count: unique.length,
+      warning: rawWarning || undefined,
+    });
   }
 
   /** chrome.downloads accepts data: URLs; fall back to an in-page link. */

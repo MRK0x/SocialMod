@@ -2052,6 +2052,89 @@ html[lang="ar"] .field-label {
   height: 20px;
 }
 
+/* ── Phase 5: Now Hub, Profile Tools, DM Editors & AI Insights ───── */
+.now-status-strip {
+  padding-block: 10px;
+}
+
+.now-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-2);
+}
+
+.now-dm-bg-preview {
+  width: 100%;
+  height: 76px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background-size: cover;
+  background-position: center;
+}
+
+.now-ai-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.now-ai-chip {
+  justify-content: flex-start;
+  text-align: start;
+}
+
+.now-ai-status-row {
+  min-height: 24px;
+}
+
+.now-ai-output {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  user-select: text;
+}
+
+.now-ai-empty {
+  text-align: center;
+  padding-block: var(--s-3);
+}
+
+.now-ai-markdown {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  font-size: var(--fs-base);
+  line-height: 1.6;
+  color: var(--text);
+}
+
+.now-ai-markdown strong {
+  font-weight: 600;
+}
+
+.now-ai-transcript-pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  color: var(--text-muted);
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.now-ai-sources-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  padding-inline-start: var(--s-4);
+  font-size: var(--fs-sm);
+}
+
+.now-ai-host {
+  unicode-bidi: plaintext;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

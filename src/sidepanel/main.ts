@@ -19,6 +19,7 @@ import { ToastManager } from './ui/toast';
 import { initAiView } from './views/ai';
 import { initCreateView } from './views/create';
 import { initLibraryView } from './views/library';
+import { initNowView } from './views/now';
 import { initRadarView } from './views/radar';
 import { initSettingsView, SettingsSubTab } from './views/settings';
 import { initStoriesView } from './views/stories';
@@ -74,7 +75,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const libStatBank = document.getElementById('lib-stat-bank') as HTMLElement;
   const libStatReports = document.getElementById('lib-stat-reports') as HTMLElement;
 
-  let activeView: PanelViewId = 'settings';
+  let activeView: PanelViewId = 'now';
   let activeLibraryTab: LibrarySubTab = 'tools';
 
   const storedNav = await chrome.storage.local
@@ -146,11 +147,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   const aiCtrl = await initAiView(getLang, flash);
 
+  const nowViewEl = document.getElementById('view-now') as HTMLElement;
   const radarViewEl = document.getElementById('view-radar') as HTMLElement;
   const storiesViewEl = document.getElementById('view-stories') as HTMLElement;
   const createViewEl = document.getElementById('view-create') as HTMLElement;
 
   let settingsCtrl!: Awaited<ReturnType<typeof initSettingsView>>;
+  let nowCtrl!: Awaited<ReturnType<typeof initNowView>>;
 
   const navigateTo = (
     view: PanelViewId,
@@ -180,6 +183,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (view === 'stories') {
       storiesCtrl.onViewShown();
     }
+    nowCtrl?.setViewActive(view === 'now');
     settingsCtrl?.setViewActive(view === 'settings');
 
     if (persist) {
@@ -199,6 +203,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     container: storiesViewEl,
     getLang,
     bridge,
+  });
+
+  nowCtrl = await initNowView({
+    container: nowViewEl,
+    getLang,
+    bridge,
+    tabTracker,
+    toast,
+    navigateTo: (view, subTab) => navigateTo(view, subTab, true),
+    onRadarScanRequested: () => void radarCtrl.scanCurrentFromCommand(),
+    onWatchStoriesRequested: () => void storiesCtrl.startFromCommand(),
   });
 
   const libraryCtrl = initLibraryView({
@@ -236,6 +251,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       radarCtrl.syncFromSettings(imported);
       storiesCtrl.syncFromSettings(imported);
       libraryCtrl.syncFromSettings(imported);
+      nowCtrl.syncFromSettings(imported);
       applyLocale();
     },
   });
@@ -283,10 +299,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     });
   });
-
-  // Quick-jump buttons
-  document.getElementById('btn-now-settings')?.addEventListener('click', () => navigateTo('settings', 'player'));
-  document.getElementById('btn-now-ai')?.addEventListener('click', () => navigateTo('ai'));
 
   cmdTriggerBtn.addEventListener('click', () => palette.open());
 
@@ -386,6 +398,33 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     items.push(
+      {
+        id: 'act:ai-deep-video',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActAiDeepVideo,
+        titleEn: UI_COPY.en.cmdActAiDeepVideo,
+        run: () => {
+          navigateTo('now');
+          void nowCtrl.runAiFromCommand('video_deep');
+        },
+      },
+      {
+        id: 'act:ai-summarize',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActAiSummarize,
+        titleEn: UI_COPY.en.cmdActAiSummarize,
+        run: () => {
+          navigateTo('now');
+          void nowCtrl.runAiFromCommand('summarize');
+        },
+      },
+      {
+        id: 'act:download-media',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActDownloadMedia,
+        titleEn: UI_COPY.en.cmdActDownloadMedia,
+        run: () => void nowCtrl.downloadMediaFromCommand(),
+      },
       {
         id: 'act:scan-post',
         group: 'actions',
@@ -620,6 +659,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     storiesCtrl.applyLocale();
     libraryCtrl.applyLocale();
     createCtrl.applyLocale();
+    nowCtrl.applyLocale();
     flash.rerenderAll();
   }
 
@@ -638,6 +678,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     radarCtrl.syncFromSettings(nextSettings);
     storiesCtrl.syncFromSettings(nextSettings);
     libraryCtrl.syncFromSettings(nextSettings);
+    nowCtrl.syncFromSettings(nextSettings);
     if (langChanged) {
       applyLocale();
     }

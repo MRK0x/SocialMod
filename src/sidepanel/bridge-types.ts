@@ -65,7 +65,7 @@ export type BridgeDiagnosticsPayload = DiagnosticsSnapshot & { platform: Platfor
 
 export type BridgeAiRunStatus =
   | { state: 'idle' }
-  | { state: 'sampling_frames' }
+  | { state: 'sampling_frames'; done?: number; total?: number }
   | { state: 'extracting_audio' }
   | { state: 'transcribing' }
   | { state: 'thinking'; action: AiAction }
@@ -74,8 +74,13 @@ export type BridgeAiRunStatus =
       action: AiAction;
       text: string;
       via: string;
+      input: 'video' | 'frames' | 'text';
+      framesCount?: number;
+      reason?: string;
       sources: AiSource[];
       transcript?: string;
+      transcriptVia?: string;
+      at: number;
     }
   | { state: 'error'; error: string };
 

@@ -1,14 +1,21 @@
+import {
+  cancelPageAiInsights,
+  downloadFocusedMediaInPage,
+  getPageAiInsightsStatus,
+  runPageAiInsights,
+} from '../ai/page-insights';
 import { Diagnostics } from '../core/diagnostics';
 import { IgWeb } from '../core/ig/web';
 import { MediaRegistry } from '../core/media-registry';
 import { SettingsManager } from '../core/settings';
 import { VideoObserver } from '../core/video-observer';
 import { findHeaderName, findMessagesScroller, threadId as getDmThreadId } from '../modules/extras/dm/thread';
+import { ProfileTools } from '../modules/extras/feed/profile-tools';
 import { RadarAnalyzer } from '../radar/analyzer';
 import { RadarLiveStatus, RadarRuntime } from '../radar/runtime';
 import { CommenterStoryViewer } from '../radar/story-viewer';
 import { RadarVault } from '../radar/vault';
-import type { PlatformId, RadarCommentStyle } from '../types';
+import type { AiAction, PlatformId, RadarCommentStyle } from '../types';
 import { CreatorStudio } from '../ui/creator-studio';
 import { FloatingLauncher } from '../ui/floating-launcher';
 import { StoryComposer } from '../ui/story-composer';
@@ -293,6 +300,25 @@ async function dispatchMethod(
     return await extraHandlers.get(method)!(args);
   }
 
+  // Cross-platform methods (work on Instagram, X, Facebook, YouTube, TikTok)
+  if (method === 'ai.run') {
+    const [action, question] = args as [AiAction, string | undefined];
+    return await runPageAiInsights(
+      currentPlatform,
+      action,
+      typeof question === 'string' ? question : undefined
+    );
+  }
+
+  if (method === 'ai.cancel') {
+    cancelPageAiInsights();
+    return { ok: true };
+  }
+
+  if (method === 'media.downloadFocused') {
+    return await downloadFocusedMediaInPage(currentPlatform);
+  }
+
   if (currentPlatform !== 'instagram') {
     throw new Error('Please sign in to Instagram first.');
   }
@@ -451,6 +477,27 @@ async function dispatchMethod(
       return { ok: true };
     }
 
+    case 'profile.copy': {
+      const field = args[0];
+      if (field !== 'username' && field !== 'name' && field !== 'bio') {
+        throw new Error('Invalid profile field');
+      }
+      return await ProfileTools.copyField(field);
+    }
+
+    case 'profile.export': {
+      const kind = args[0];
+      if (kind !== 'followers' && kind !== 'following') {
+        throw new Error('Invalid export kind');
+      }
+      return await ProfileTools.exportFromBridge(kind);
+    }
+
+    case 'profile.stopExport': {
+      ProfileTools.stopExportFromBridge();
+      return { ok: true };
+    }
+
     default:
       throw new Error(`Method not available yet: ${method}`);
   }
@@ -552,11 +599,13 @@ export function startBridgeContent(platformId: PlatformId): void {
     const ctx = computeContext();
     lastContextJson = JSON.stringify(ctx);
     emitBridgeEvent('context', ctx, port);
+    emitBridgeEvent('ai.run', getPageAiInsightsStatus(), port);
 
     if (platformId === 'instagram') {
       emitBridgeEvent('radar.status', sanitizeRadarStatus(RadarRuntime.getStatus()), port);
       emitBridgeEvent('stories.status', JSON.parse(JSON.stringify(CommenterStoryViewer.getStatus())), port);
       emitBridgeEvent('stories.log', JSON.parse(JSON.stringify(CommenterStoryViewer.getLog())), port);
+      emitBridgeEvent('profileTools.status', ProfileTools.getBridgeStatus(), port);
     }
 
     port.onMessage.addListener((raw: BridgeCallMessage) => {

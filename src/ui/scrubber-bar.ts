@@ -3,6 +3,8 @@ import { MediaRegistry } from '../core/media-registry';
 import { SettingsManager } from '../core/settings';
 import { I18n } from '../core/i18n';
 import { AiDrawer } from './ai-drawer';
+import { FloatingLauncher } from './floating-launcher';
+import { requestSidePanel } from './open-side-panel';
 import { RadarPanel } from './radar-panel';
 import { OsdToast } from './osd-toast';
 import { ExtractedMediaData } from '../types';
@@ -810,11 +812,21 @@ export class PlayerHud {
       RadarPanel.watchStoriesForMedia(media);
     });
 
-    // AI Drawer
+    // AI Insights (Side Panel Now view, with in-page AiDrawer fallback)
     this.aiBtn.addEventListener('click', () => {
       if (!this.activeVideo) return;
-      const media = MediaRegistry.resolveForVideo(this.activeVideo);
-      AiDrawer.open(media, this.activeVideo);
+      const video = this.activeVideo;
+      const media = MediaRegistry.resolveForVideo(video);
+      requestSidePanel(
+        {
+          view: 'now',
+          onOpened: () => {
+            FloatingLauncher.close();
+            AiDrawer.close();
+          },
+        },
+        () => AiDrawer.open(media, video)
+      );
     });
 
     // Close popover when clicking outside

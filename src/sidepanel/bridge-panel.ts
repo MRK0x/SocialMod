@@ -30,6 +30,7 @@ export class PanelBridge {
   private receivedHandshake = false;
   private nextCallId = 1;
   private pendingCalls = new Map<number, PendingCall>();
+  private diagConsumers = new Set<string>();
   private wantDiagnostics = false;
 
   private latestEvents: Partial<BridgeEventMap> = {};
@@ -84,11 +85,14 @@ export class PanelBridge {
     };
   }
 
-  public setDiagnosticsSubscribed(on: boolean): void {
-    if (this.wantDiagnostics === on) return;
-    this.wantDiagnostics = on;
+  public setDiagnosticsSubscribed(on: boolean, consumer = 'settings'): void {
+    if (on) this.diagConsumers.add(consumer);
+    else this.diagConsumers.delete(consumer);
+    const shouldSub = this.diagConsumers.size > 0;
+    if (this.wantDiagnostics === shouldSub) return;
+    this.wantDiagnostics = shouldSub;
     if (this.port && this.state === 'connected') {
-      void this.call('diagnostics.subscribe', on).catch(() => {});
+      void this.call('diagnostics.subscribe', shouldSub).catch(() => {});
     }
   }
 
