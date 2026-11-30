@@ -72,6 +72,10 @@ const AR_RULES: Rule[] = [
   [/^ML request failed$/i, 'فشل طلب الذكاء المحلي.'],
   [/^ML (\w+) timed out$/i, (m) => `انتهت مهلة عملية الذكاء المحلي (${m[1]}).`],
   [/^Invalid JSON$/i, 'ملف JSON غير صالح.'],
+  [/^The extension is not loaded on this page\. Reload it \(F5\) and try again\.?$/i, 'الإضافة غير محمّلة في هذه الصفحة. حدّث الصفحة (F5) ثم حاول مجدداً.'],
+  [/^Open Instagram or a supported site first\.?$/i, 'افتح إنستقرام أو أحد المواقع المدعومة أولاً.'],
+  [/^Tab (?:disconnected|switched)\.?$/i, 'تغيّر التبويب النشط.'],
+  [/^Failed to load comments\.?$/i, 'تعذّر جلب التعليقات.'],
 
   // ── AI providers ──────────────────────────────────────────────────────
   [/^AI request failed$/i, 'فشل طلب الذكاء الاصطناعي.'],

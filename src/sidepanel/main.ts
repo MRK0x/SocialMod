@@ -3,7 +3,15 @@ import { CommentBank } from '../radar/comment-bank';
 import { RadarVault } from '../radar/vault';
 import type { Language, ThemePreset, UserSettings } from '../types';
 import { ActiveTabTracker } from './active-tab';
-import { CopyKey, formatCompactNum, formatNum, formatTabContext, UI_COPY } from './copy';
+import { PanelBridge } from './bridge-panel';
+import {
+  CopyKey,
+  formatBridgeContext,
+  formatCompactNum,
+  formatNum,
+  formatTabContext,
+  UI_COPY,
+} from './copy';
 import { FlashController } from './flash';
 import { PanelAppearanceController } from './ui/appearance';
 import { CommandPalette, highlightTargetRow, PaletteItem } from './ui/command-palette';
@@ -32,6 +40,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const flash = new FlashController(getLang);
   const toast = new ToastManager(getLang);
   const tabTracker = new ActiveTabTracker();
+  const bridge = new PanelBridge(tabTracker);
   const appearanceCtrl = new PanelAppearanceController(getLang);
   const palette = new CommandPalette(getLang);
 
@@ -41,6 +50,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   const appearancePopover = document.getElementById('panel-appearance-popover') as HTMLElement;
   const contextChip = document.getElementById('context-chip') as HTMLElement;
   const contextText = document.getElementById('context-text') as HTMLElement;
+  const reloadBanner = document.getElementById('bridge-reload-banner') as HTMLElement;
+  const reloadBtn = document.getElementById('btn-bridge-reload') as HTMLButtonElement;
+  const railDotStories = document.getElementById('rail-dot-stories') as HTMLElement;
   const railBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.rail-btn'));
   const views = Array.from(document.querySelectorAll<HTMLElement>('.sp-view'));
   const spMain = document.getElementById('sp-main') as HTMLElement;
@@ -117,13 +129,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   });
 
-  // Initialize appearance, tab tracker, and storage vaults
+  // Initialize appearance, tab tracker, bridge, and storage vaults
   await Promise.all([
     appearanceCtrl.init(appearanceBtn, appearancePopover),
     tabTracker.init(),
     RadarVault.init(),
     CommentBank.init(),
   ]);
+  bridge.init();
+  reloadBtn.addEventListener('click', () => bridge.reloadActiveTab());
 
   const aiCtrl = await initAiView(getLang, flash);
 
@@ -164,6 +178,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     flash,
     toast,
     tabTracker,
+    bridge,
     navigateTo: (view, subTab) => navigateTo(view, subTab, true),
     onSettingsImported: () => {
       const imported = SettingsManager.get();
@@ -402,13 +417,33 @@ document.addEventListener('DOMContentLoaded', async () => {
   };
   palette.setStaticItems(buildCommandIndex());
 
-  // Context chip rendering
+  // Context chip & bridge reload state rendering
   const renderContextChip = () => {
+    const bridgeState = bridge.getState();
+    reloadBanner.hidden = bridgeState !== 'needs_reload';
+
+    const bridgeCtx = bridge.getContext();
+    if (bridgeState === 'connected' && bridgeCtx) {
+      contextChip.classList.add('supported');
+      contextText.textContent = formatBridgeContext(bridgeCtx, lang);
+      return;
+    }
+
     const snap = tabTracker.get();
-    contextChip.classList.toggle('supported', snap.context.supported);
+    contextChip.classList.toggle('supported', snap.context.supported && bridgeState === 'connected');
     contextText.textContent = formatTabContext(snap.context, lang);
   };
   tabTracker.onChange(renderContextChip);
+  bridge.onStateChange(renderContextChip);
+  bridge.onEvent('context', renderContextChip);
+  bridge.onEvent('stories.status', (st) => {
+    const running =
+      st.phase === 'fetching_comments' ||
+      st.phase === 'checking_stories' ||
+      st.phase === 'viewing' ||
+      st.phase === 'paused';
+    railDotStories.hidden = !running;
+  });
 
   // Rail badges & Library stat strip
   const renderStorageCounts = () => {

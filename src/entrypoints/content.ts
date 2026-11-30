@@ -20,6 +20,7 @@ import { CommentBank } from '../radar/comment-bank';
 import { RadarRuntime } from '../radar/runtime';
 import { CommenterStoryViewer } from '../radar/story-viewer';
 import { RadarPanel } from '../ui/radar-panel';
+import { startBridgeContent } from '../sidepanel/bridge-content';
 import { ExtractedMediaData, TabMessage, UserSettings } from '../types';
 
 const STEALTH_KEY = '__instamod_stealth__';
@@ -118,6 +119,7 @@ function start(name: string, fn: () => void): void {
     return;
   }
   I18n.setLanguage(settings.language);
+  start('BridgeContent', () => startBridgeContent(platform.id));
 
   // Other platforms can be switched off individually
   if (!isInstagram && !settings.platforms?.[platform.id as keyof UserSettings['platforms']]) return;

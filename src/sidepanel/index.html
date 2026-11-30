@@ -75,6 +75,7 @@
             <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/>
             <circle cx="12" cy="12" r="3"/>
           </svg>
+          <span class="rail-live-dot" id="rail-dot-stories" hidden></span>
           <span class="rail-label" data-i18n="navStories"></span>
         </button>
 
@@ -117,6 +118,11 @@
       </nav>
 
       <main class="sp-main" id="sp-main">
+        <div id="bridge-reload-banner" class="ui-banner ui-banner-warning bridge-reload-banner" role="status" hidden>
+          <span class="ui-banner-text" data-i18n="bridgeNeedsReload"></span>
+          <button type="button" id="btn-bridge-reload" class="ui-btn ui-btn-secondary ui-btn-sm" data-i18n="btnReloadTab"></button>
+        </div>
+
         <!-- 1. Now -->
         <section class="sp-view" id="view-now" role="tabpanel" aria-labelledby="rail-btn-now">
           <div class="info-card">

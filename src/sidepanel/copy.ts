@@ -1,4 +1,5 @@
 import type { Language, PlatformId } from '../types';
+import type { BridgeContextPayload } from './bridge-types';
 
 export const PLATFORM_NAMES: Record<PlatformId, string> = {
   instagram: 'Instagram',
@@ -460,6 +461,14 @@ const AR_COPY = {
   btnConfirmReset: 'تأكيد الاستعادة',
   btnCancel: 'إلغاء',
   sectionResetDone: 'تمت استعادة الإعدادات الافتراضية لهذا القسم',
+
+  // Phase 3: Bridge reload state & context labels
+  bridgeNeedsReload: 'أعد تحميل هذا التبويب لتفعيل SocialMod هنا',
+  btnReloadTab: 'تحديث التبويب',
+  ctxPostWord: 'منشور',
+  ctxReelWord: 'ريل',
+  ctxStoryWord: 'ستوري',
+  ctxMessagesPlain: 'الرسائل',
 };
 
 export type CopyKey = keyof typeof AR_COPY;
@@ -916,6 +925,14 @@ const EN_COPY: Record<CopyKey, string> = {
   btnConfirmReset: 'Confirm reset',
   btnCancel: 'Cancel',
   sectionResetDone: 'Section restored to defaults',
+
+  // Phase 3: Bridge reload state & context labels
+  bridgeNeedsReload: 'Reload this tab to use SocialMod here',
+  btnReloadTab: 'Reload tab',
+  ctxPostWord: 'post',
+  ctxReelWord: 'reel',
+  ctxStoryWord: 'story',
+  ctxMessagesPlain: 'Messages',
 };
 
 export const UI_COPY: Record<Language, Record<CopyKey, string>> = {
@@ -1049,11 +1066,11 @@ export function formatTabContext(ctx: ParsedTabContext, lang: Language): string 
     case 'ig_feed':
       return t.ctxIgFeed;
     case 'ig_post':
-      return ctx.username ? `@${ctx.username} · ${lang === 'ar' ? 'منشور' : 'post'}` : t.ctxIgPost;
+      return ctx.username ? `@${ctx.username} · ${t.ctxPostWord}` : t.ctxIgPost;
     case 'ig_reel':
-      return ctx.username ? `@${ctx.username} · ${lang === 'ar' ? 'ريل' : 'reel'}` : t.ctxIgReel;
+      return ctx.username ? `@${ctx.username} · ${t.ctxReelWord}` : t.ctxIgReel;
     case 'ig_stories':
-      return ctx.username ? `@${ctx.username} · ${lang === 'ar' ? 'ستوري' : 'story'}` : t.ctxIgStories;
+      return ctx.username ? `@${ctx.username} · ${t.ctxStoryWord}` : t.ctxIgStories;
     case 'ig_explore':
       return t.ctxIgExplore;
     case 'ig_messages':
@@ -1070,5 +1087,30 @@ export function formatTabContext(ctx: ParsedTabContext, lang: Language): string 
       return t.ctxTiktok;
     default:
       return t.ctxNotSupported;
+  }
+}
+
+export function formatBridgeContext(ctx: BridgeContextPayload, lang: Language): string {
+  const t = UI_COPY[lang];
+  if (!ctx.isInstagram) {
+    return PLATFORM_NAMES[ctx.platform] || t.ctxNotSupported;
+  }
+  switch (ctx.kind) {
+    case 'post':
+      return ctx.username ? `@${ctx.username} · ${t.ctxPostWord}` : t.ctxIgPost;
+    case 'reel':
+      return ctx.username ? `@${ctx.username} · ${t.ctxReelWord}` : t.ctxIgReel;
+    case 'stories':
+      return ctx.username ? `@${ctx.username} · ${t.ctxStoryWord}` : t.ctxIgStories;
+    case 'profile':
+      return ctx.username ? `${t.ctxIgProfile} @${ctx.username}` : t.ctxIgProfile;
+    case 'dm':
+      return ctx.threadName ? `${t.ctxMessagesPlain} · ${ctx.threadName}` : t.ctxIgMessages;
+    case 'explore':
+      return t.ctxIgExplore;
+    case 'feed':
+      return ctx.username ? `@${ctx.username} · ${t.ctxIgFeed}` : t.ctxIgFeed;
+    default:
+      return PLATFORM_NAMES.instagram;
   }
 }

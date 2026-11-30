@@ -359,6 +359,23 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.rail-live-dot {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--success);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+}
+
+.bridge-reload-banner {
+  max-width: 660px;
+  margin-inline: auto;
+  margin-block-end: var(--s-3);
+}
+
 @media (max-width: 379px) {
   .sp-body {
     flex-direction: column;

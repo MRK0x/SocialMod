@@ -19,6 +19,7 @@ import {
   UserSettings,
 } from '../../types';
 import { ActiveTabTracker } from '../active-tab';
+import { PanelBridge } from '../bridge-panel';
 import { CopyKey, formatNum, PLATFORM_NAMES, UI_COPY } from '../copy';
 import { FlashController } from '../flash';
 import { ToastManager } from '../ui/toast';
@@ -42,6 +43,7 @@ export interface SettingsViewOptions {
   flash: FlashController;
   toast: ToastManager;
   tabTracker: ActiveTabTracker;
+  bridge: PanelBridge;
   navigateTo: (view: 'stories' | 'library', subTab?: 'tools' | 'bank' | 'history') => void;
   onSettingsImported: () => void;
 }
@@ -57,7 +59,7 @@ export interface SettingsViewController {
 }
 
 export async function initSettingsView(opts: SettingsViewOptions): Promise<SettingsViewController> {
-  const { getLang, flash, toast, tabTracker, navigateTo, onSettingsImported } = opts;
+  const { getLang, flash, toast, tabTracker, bridge, navigateTo, onSettingsImported } = opts;
   const c = (key: CopyKey): string => UI_COPY[getLang()][key];
 
   // ── Sub-tab routing (Player, Privacy, Look, Filters, Extras, Status) ─────
@@ -766,7 +768,7 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
     });
   });
 
-  // Stories: "Post a story now" (no window.close())
+  // Stories: "Post a story now" via bridge (no window.close())
   const openStoryComposer = async (feedbackEl: HTMLElement | null) => {
     if (!SettingsManager.get().storyUploader) {
       flash.showKey(feedbackEl, 'storyDisabled', 'warn', 3500);
@@ -778,16 +780,10 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
       return;
     }
     try {
-      const res = await chrome.tabs.sendMessage(snap.tabId, { action: 'OPEN_STORY_COMPOSER' });
-      if (res?.ok) {
-        flash.showKey(feedbackEl, 'storyOpened');
-      } else if (res?.error) {
-        flash.showError(feedbackEl, res.error, 'error', 5000);
-      } else {
-        flash.showKey(feedbackEl, 'storyNoAnswer', 'error', 5000);
-      }
-    } catch {
-      flash.showKey(feedbackEl, 'storyNoAnswer', 'error', 5000);
+      await bridge.call('composer.open');
+      flash.showKey(feedbackEl, 'storyOpened');
+    } catch (err: any) {
+      flash.showError(feedbackEl, err?.message || err, 'error', 5000);
     }
   };
 
@@ -841,10 +837,9 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
     }
   });
 
-  // ── 3.7 Status & backup ──────────────────────────────────────────────────
+  // ── 3.7 Status & backup (driven by bridge `diagnostics` subscription) ───
   const diagCard = document.getElementById('diag-card') as HTMLElement;
   const diagEmpty = document.getElementById('diag-empty') as HTMLElement;
-  let diagTimer: ReturnType<typeof setInterval> | null = null;
   let lastDiagSnap: (DiagnosticsSnapshot & { platform?: PlatformId }) | undefined;
 
   const setStat = (id: string, text: string, tone?: 'ok' | 'bad') => {
@@ -856,9 +851,10 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
   };
 
   function renderDiagnostics() {
-    diagEmpty.hidden = Boolean(lastDiagSnap);
-    diagCard.hidden = !lastDiagSnap;
-    if (!lastDiagSnap) return;
+    const hasConnectedSnap = Boolean(lastDiagSnap) && bridge.getState() === 'connected';
+    diagEmpty.hidden = hasConnectedSnap;
+    diagCard.hidden = !hasConnectedSnap;
+    if (!hasConnectedSnap || !lastDiagSnap) return;
 
     const snap = lastDiagSnap;
     const lang = getLang();
@@ -898,42 +894,29 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
     setStat('lastError', snap.lastError ? localizeError(snap.lastError, lang) : c('none'));
   }
 
-  const pollDiagnostics = async () => {
-    if (document.hidden || !viewActive || activeSubTab !== 'status') return;
-    let snap: (DiagnosticsSnapshot & { platform?: PlatformId }) | undefined;
-    try {
-      const tab = tabTracker.get();
-      if (tab.tabId !== undefined) {
-        snap = await chrome.tabs.sendMessage(tab.tabId, { action: 'GET_DIAGNOSTICS' });
-      }
-    } catch {
-      snap = undefined;
-    }
+  bridge.onEvent('diagnostics', (snap) => {
     lastDiagSnap = snap;
-    renderDiagnostics();
-  };
+    if (viewActive && activeSubTab === 'status') renderDiagnostics();
+  });
+
+  bridge.onStateChange((state) => {
+    if (state !== 'connected') {
+      lastDiagSnap = undefined;
+    }
+    if (viewActive && activeSubTab === 'status') renderDiagnostics();
+  });
 
   function startDiagnostics() {
-    if (diagTimer) return;
-    void pollDiagnostics();
-    diagTimer = setInterval(() => {
-      void pollDiagnostics();
-    }, 1000);
+    bridge.setDiagnosticsSubscribed(true);
+    renderDiagnostics();
   }
 
   function stopDiagnostics() {
-    if (diagTimer) clearInterval(diagTimer);
-    diagTimer = null;
+    bridge.setDiagnosticsSubscribed(false);
   }
 
   document.addEventListener('visibilitychange', () => {
     updateDiagnosticsLifecycle();
-  });
-
-  tabTracker.onChange(() => {
-    if (viewActive && activeSubTab === 'status' && !document.hidden) {
-      void pollDiagnostics();
-    }
   });
 
   // Export & Import (in-place re-render without location.reload())
