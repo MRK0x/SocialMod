@@ -28,6 +28,8 @@ export interface StoryViewerStatus {
   commentsFetched: number;
   commentersFound: number;
   commentersChecked: number;
+  /** Commenters whose story check failed (unknown, NOT "no story") */
+  commentersFailed: number;
   activeAccounts: number;
   totalSlides: number;
   accountsDone: number;
@@ -70,6 +72,7 @@ export class CommenterStoryViewer {
     commentsFetched: 0,
     commentersFound: 0,
     commentersChecked: 0,
+    commentersFailed: 0,
     activeAccounts: 0,
     totalSlides: 0,
     accountsDone: 0,
@@ -318,6 +321,7 @@ export class CommenterStoryViewer {
       commentsFetched: 0,
       commentersFound: 0,
       commentersChecked: 0,
+      commentersFailed: 0,
       activeAccounts: 0,
       totalSlides: 0,
       accountsDone: 0,
@@ -370,6 +374,7 @@ export class CommenterStoryViewer {
         phase: 'checking_stories',
         commentersFound: uniqueUsers.length,
         commentersChecked: 0,
+        commentersFailed: 0,
         message: isAr
           ? `تم العثور على ${uniqueUsers.length} معلّق — جاري فحص الستوريات النشطة…`
           : `Found ${uniqueUsers.length} commenters — checking active stories…`,
@@ -383,22 +388,35 @@ export class CommenterStoryViewer {
         return;
       }
 
-      // 2. Discover ALL active stories across ALL commenters (GraphQL batch + live doc_id + /stories/{user}/ fallback)
-      const reels = await IgWeb.fetchReelsMedia(
+      // 2. Who has an active story: GraphQL Standalone query, 10 commenters per request.
+      //    Every commenter ends up checked (story / no story) or failed — never silently "no story".
+      const discovery = await IgWeb.discoverStories(
         uniqueUsers.map((u) => ({ id: u.id, username: u.username })),
         {
           shouldCancel: isStopped,
-          onProgress: (checked, total, found) => {
+          onProgress: ({ checked, failed, total, found }) => {
             this.updateStatus({
               commentersChecked: checked,
+              commentersFailed: failed,
               activeAccounts: found,
               message: isAr
-                ? `فحص الستوريات: ${checked} / ${total} معلّق · ${found} لديهم ستوري`
-                : `Checking stories: ${checked} / ${total} commenters · ${found} active`,
+                ? `فحص الستوريات: ${checked + failed} / ${total} معلّق · ${found} لديهم ستوري${failed ? ` · فشل ${failed}` : ''}`
+                : `Checking stories: ${checked + failed} / ${total} commenters · ${found} with stories${failed ? ` · ${failed} failed` : ''}`,
             });
           },
         }
       );
+      const reels = discovery.reels;
+
+      if (!isStopped() && discovery.checked === 0 && discovery.failed > 0) {
+        this.updateStatus({
+          phase: 'error',
+          error: isAr
+            ? `تعذّر فحص الستوريات (${discovery.error || 'خطأ غير معروف'}). حدّث صفحة إنستقرام وحاول مرة ثانية.`
+            : `Could not check stories (${discovery.error || 'unknown error'}). Reload Instagram and try again.`,
+        });
+        return;
+      }
 
       if (isStopped()) return;
 
@@ -433,8 +451,8 @@ export class CommenterStoryViewer {
                 ? `تم فحص ${uniqueUsers.length} معلّق · ${alreadySeenAccounts} لديهم ستوري لكنها مشاهدة مسبقاً (اضغط مسح السجل لإعادة المشاهدة).`
                 : `Checked ${uniqueUsers.length} commenters · ${alreadySeenAccounts} have stories already viewed earlier.`
               : isAr
-                ? `تم فحص ${uniqueUsers.length} معلّق (من أصل ${comments.length} تعليق) — لا توجد ستوريات عامة نشطة حالياً.`
-                : `Checked ${uniqueUsers.length} commenters (${comments.length} comments) — no active public stories right now.`,
+                ? `تم فحص ${discovery.checked} من ${uniqueUsers.length} معلّق — لا أحد منهم لديه ستوري ظاهر لك حالياً${discovery.failed ? ` (فشل فحص ${discovery.failed})` : ''}.`
+                : `Checked ${discovery.checked} of ${uniqueUsers.length} commenters — none has a story visible to you right now${discovery.failed ? ` (${discovery.failed} failed)` : ''}.`,
         });
         return;
       }

@@ -79,6 +79,8 @@ export interface StorySeenMeta {
   docId: string;
   friendly: string;
   varKeys?: string[];
+  /** Relay provided variables (`__relay_internal__pv__*`) the operation requires */
+  providedVars?: string[];
   capturedAt?: number;
 }
 
@@ -1096,8 +1098,13 @@ export class IgWeb {
       docId: String(meta.docId),
       friendly: String(meta.friendly || 'PolarisStoriesV3ReelPageStandaloneQuery'),
       varKeys: Array.isArray(meta.varKeys) ? meta.varKeys.slice(0, 20) : undefined,
+      providedVars: Array.isArray(meta.providedVars)
+        ? meta.providedVars.filter((k) => typeof k === 'string' && k.startsWith('__relay_internal__pv__')).slice(0, 10)
+        : undefined,
       capturedAt: Date.now(),
     };
+    // The Gallery query takes a different variable contract; never cache it as the batch query
+    if (!this.isStandaloneStoryQuery(clean)) return;
     this.storyQueryMeta = clean;
     this.storyQueryMetaLoaded = true;
     this.deadQueryDocIds.delete(clean.docId);
@@ -1136,6 +1143,10 @@ export class IgWeb {
       document.querySelectorAll<HTMLLinkElement>('link[href*="cdninstagram.com"][as="script"]').forEach((l) => {
         if (l.href) urls.push(l.href);
       });
+      // Lazily loaded chunks (where the stories query lives) only show up as resource entries
+      for (const e of performance.getEntriesByType('resource')) {
+        if (/\.cdninstagram\.com\/.+\.js/.test(e.name)) urls.push(e.name);
+      }
     } catch {
       // Ignored
     }
@@ -1220,158 +1231,151 @@ export class IgWeb {
     return out;
   }
 
-  /** Tries Instagram Web's native GraphQL story query for up to 10 user IDs in a single POST. */
-  private static async tryGraphqlReelsBatch(ids: string[]): Promise<{ ok: boolean; reels: IgUserStoryReel[] }> {
+  /**
+   * Last known-good persisted ids (verified live on 2026-11-30). Used only when the
+   * live module probe / bundle scan cannot resolve the current ones.
+   * Note: `PolarisStoriesV3ReelPageGalleryQuery` takes different variables
+   * (initial_reel_id, reel_ids, first, last), so it is never used here.
+   */
+  private static readonly STORY_QUERY_FALLBACK: StorySeenMeta = {
+    docId: '39989351314045574',
+    friendly: 'PolarisStoriesV3ReelPageStandaloneQuery',
+    varKeys: ['reel_ids_arr', 'is_highlight', 'media_id'],
+    providedVars: ['__relay_internal__pv__PolarisCommunityNoteStoriesLabelEnabledrelayprovider'],
+  };
+  private static readonly STORY_SEEN_FALLBACK: StorySeenMeta = {
+    docId: '36133297086317984',
+    friendly: 'PolarisAPIReelSeenMutation',
+    varKeys: ['reelId', 'reelMediaId', 'reelMediaOwnerId', 'reelMediaTakenAt', 'viewSeenAt'],
+  };
+  private static readonly STORY_QUERY_BATCH = 10;
+
+  private static isStandaloneStoryQuery(meta: StorySeenMeta | null | undefined): meta is StorySeenMeta {
+    return Boolean(meta?.docId && /StandaloneQuery|ReelsMediaQuery/i.test(meta.friendly || '') && !/Gallery/i.test(meta.friendly || ''));
+  }
+
+  /**
+   * Builds the full variable set the Standalone stories query requires. Relay "provided
+   * variables" (`__relay_internal__pv__*`) are mandatory: omitting them makes the server
+   * answer `missing_required_variable_value` for every reel.
+   */
+  private static buildStoryQueryVars(meta: StorySeenMeta, ids: string[]): Record<string, unknown> {
+    const vars: Record<string, unknown> = { reel_ids_arr: ids, is_highlight: false, media_id: null };
+    const pvs = new Set<string>([
+      ...(this.STORY_QUERY_FALLBACK.providedVars || []),
+      ...(meta.providedVars || []),
+      ...(meta.varKeys || []).filter((k) => k.startsWith('__relay_internal__pv__')),
+    ]);
+    for (const k of pvs) vars[k] = true;
+    return vars;
+  }
+
+  /** Runs one Standalone stories query for up to 10 user ids. */
+  private static async queryStoriesBatch(
+    meta: StorySeenMeta,
+    ids: string[]
+  ): Promise<{ ok: boolean; reels: IgUserStoryReel[]; deadDocId: boolean; error?: string }> {
+    const r = await this.post('/api/graphql', {
+      fb_api_caller_class: 'RelayModern',
+      fb_api_req_friendly_name: meta.friendly || 'PolarisStoriesV3ReelPageStandaloneQuery',
+      doc_id: meta.docId,
+      variables: JSON.stringify(this.buildStoryQueryVars(meta, ids)),
+      server_timestamps: 'true',
+    });
+    if (this.isRateLimitPayload(r.status, r.json, r.raw)) {
+      throw new IgRateLimitError(this.message(r.json, r.status, r.raw) || 'Instagram rate-limited story checks.', r.status, r.raw);
+    }
+    const root = r.json?.data?.xdt_api__v1__feed__reels_media;
+    const errors: any[] = Array.isArray(r.json?.errors) ? r.json.errors : [];
+    if (r.status === 200 && root && typeof root === 'object' && !errors.length) {
+      return { ok: true, reels: this.extractReelsFromPayload(root), deadDocId: false };
+    }
+    const errText = errors.map((e) => String(e?.message || '')).join(' | ') || `HTTP ${r.status}`;
+    // A rotated/unknown doc_id or a changed variable contract: never retry this id again
+    const deadDocId =
+      r.status === 400 ||
+      /missing_required|persisted|unknown (?:query|doc)|not found|invalid (?:doc|query)/i.test(errText) ||
+      (r.status === 200 && !root);
+    return { ok: false, reels: [], deadDocId, error: errText.slice(0, 200) };
+  }
+
+  /** Tries the live (captured or discovered) Standalone query first, then the verified fallback. */
+  private static async tryGraphqlReelsBatch(
+    ids: string[]
+  ): Promise<{ ok: boolean; reels: IgUserStoryReel[]; error?: string }> {
     const candidates: StorySeenMeta[] = [];
-    if (this.storyQueryMeta?.docId && !this.deadQueryDocIds.has(this.storyQueryMeta.docId)) {
+    if (this.isStandaloneStoryQuery(this.storyQueryMeta) && !this.deadQueryDocIds.has(this.storyQueryMeta.docId)) {
       candidates.push(this.storyQueryMeta);
     }
-    const fallbacks: StorySeenMeta[] = [
-      { docId: '28449850404637481', friendly: 'PolarisStoriesV3ReelPageStandaloneQuery', varKeys: ['reel_ids_arr'] },
-      { docId: '29170422829314651', friendly: 'PolarisStoriesV3ReelPageStandaloneQuery', varKeys: ['reel_ids_arr'] },
-    ];
-    for (const fb of fallbacks) {
-      if (!this.deadQueryDocIds.has(fb.docId) && !candidates.some((c) => c.docId === fb.docId)) {
-        candidates.push(fb);
-      }
+    const fb = this.STORY_QUERY_FALLBACK;
+    if (!this.deadQueryDocIds.has(fb.docId) && !candidates.some((c) => c.docId === fb.docId)) {
+      candidates.push(fb);
     }
 
+    let lastError = candidates.length ? '' : 'no usable stories query id';
     for (const cand of candidates) {
-      const preferArr = !cand.varKeys?.includes('reel_ids') || cand.varKeys.includes('reel_ids_arr');
-      const varAttempts: Array<Record<string, unknown>> = preferArr
-        ? [{ reel_ids_arr: ids }, { reel_ids: ids }]
-        : [{ reel_ids: ids }, { reel_ids_arr: ids }];
-
-      for (const vars of varAttempts) {
-        try {
-          const r = await this.post('/api/graphql', {
-            fb_api_caller_class: 'RelayModern',
-            fb_api_req_friendly_name: cand.friendly || 'PolarisStoriesV3ReelPageStandaloneQuery',
-            doc_id: cand.docId,
-            variables: JSON.stringify(vars),
-            server_timestamps: 'true',
-          });
-          if (this.isRateLimitPayload(r.status, r.json, r.raw)) {
-            throw new IgRateLimitError(this.message(r.json, r.status, r.raw), r.status, r.raw);
-          }
-          const data = r.json?.data;
-          const hasStoryRoot = Boolean(
-            data &&
-              (data.xdt_api__v1__feed__reels_media !== undefined ||
-                data.xdt_api__v1__feed__reels_media_connection !== undefined ||
-                data.reels_media !== undefined)
-          );
-          if (r.status === 200 && hasStoryRoot && !r.json?.errors?.length) {
-            const reels = this.extractReelsFromPayload(data);
-            this.rememberStoryQueryMeta({
-              docId: cand.docId,
-              friendly: cand.friendly,
-              varKeys: Object.keys(vars),
-            });
-            return { ok: true, reels };
-          }
-        } catch (err) {
-          if (err instanceof IgRateLimitError) throw err;
-        }
+      const res = await this.queryStoriesBatch(cand, ids);
+      if (res.ok) {
+        if (cand.docId !== this.storyQueryMeta?.docId) this.rememberStoryQueryMeta(cand);
+        return { ok: true, reels: res.reels };
       }
-
-      // Neither variable shape worked for this doc_id — mark dead for this session
-      this.deadQueryDocIds.add(cand.docId);
-      if (this.storyQueryMeta?.docId === cand.docId) {
-        this.storyQueryMeta = null;
-        try {
-          void chrome.storage.local.remove(this.QUERY_META_KEY);
-        } catch {
-          // Ignored
+      lastError = res.error || lastError;
+      if (res.deadDocId) {
+        this.deadQueryDocIds.add(cand.docId);
+        if (this.storyQueryMeta?.docId === cand.docId) {
+          this.storyQueryMeta = null;
+          try {
+            void chrome.storage.local.remove(this.QUERY_META_KEY);
+          } catch {
+            // Ignored
+          }
         }
+      } else {
+        // Transient failure (5xx, network): don't burn the remaining candidates on it
+        break;
       }
     }
-
-    return { ok: false, reels: [] };
+    return { ok: false, reels: [], error: lastError };
   }
 
-  /**
-   * Zero-doc_id same-origin fallback: fetches `/stories/{username}/` HTML and extracts
-   * embedded SSR `reels_media` JSON + any CDN script URLs for live doc_id discovery.
-   */
-  private static async fetchStoryFromHtmlPage(
-    username: string
-  ): Promise<{ reel: IgUserStoryReel | null; scriptUrls: string[] }> {
-    const cleanName = username.trim().replace(/^@/, '');
-    if (!cleanName) return { reel: null, scriptUrls: [] };
+  /** One-shot REST batch fallback (`reel_ids` repeated). Returns null when the endpoint is unusable. */
+  private static async tryRestReelsBatch(ids: string[]): Promise<IgUserStoryReel[] | null> {
     try {
-      const res = await fetch(`/stories/${encodeURIComponent(cleanName)}/`, {
-        credentials: 'include',
-        redirect: 'follow',
-      });
-      if (!res.ok) return { reel: null, scriptUrls: [] };
-      const html = await res.text();
-      const scriptUrls: string[] = [];
-      const srcRe = /https:\/\/static\.cdninstagram\.com\/rsrc\.php\/[^"'\s<>\\]+\.js[^"'\s<>\\]*/g;
-      let sm: RegExpExecArray | null;
-      while ((sm = srcRe.exec(html)) && scriptUrls.length < 30) {
-        const cleanUrl = sm[0].replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
-        if (!scriptUrls.includes(cleanUrl)) scriptUrls.push(cleanUrl);
+      const qs = ids.map((id) => `reel_ids=${encodeURIComponent(id)}`).join('&');
+      const res = await fetch(`/api/v1/feed/reels_media/?${qs}`, { credentials: 'include', headers: this.headers() });
+      const raw = await res.text();
+      const json = this.parse(raw);
+      if (this.isRateLimitPayload(res.status, json, raw)) {
+        throw new IgRateLimitError(this.message(json, res.status, raw), res.status, raw);
       }
-
-      // If Instagram redirected away from /stories/, this user has no active viewable story
-      if (res.url && !res.url.includes('/stories/')) {
-        return { reel: null, scriptUrls };
-      }
-
-      const jsonScriptRe = /<script[^>]+type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi;
-      let m: RegExpExecArray | null;
-      while ((m = jsonScriptRe.exec(html))) {
-        const body = m[1];
-        if (!body || (!body.includes('reels_media') && !body.includes('taken_at'))) continue;
-        const parsed = this.parse(body);
-        if (!parsed) continue;
-        const found = this.extractReelsFromPayload(parsed, 14);
-        const exact =
-          found.find((r) => r.username.toLowerCase() === cleanName.toLowerCase()) || found[0];
-        if (exact) return { reel: exact, scriptUrls };
-      }
-      return { reel: null, scriptUrls };
-    } catch {
-      return { reel: null, scriptUrls: [] };
-    }
-  }
-
-  private static async fetchSingleUserStoryRest(uid: string): Promise<IgUserStoryReel | null> {
-    try {
-      const r1 = await fetch(`/api/v1/feed/reels_media/?reel_ids=${encodeURIComponent(uid)}`, {
-        credentials: 'include',
-        headers: this.headers(),
-      });
-      const raw1 = await r1.text();
-      const j1 = this.parse(raw1);
-      if (this.isRateLimitPayload(r1.status, j1, raw1)) {
-        throw new IgRateLimitError(this.message(j1, r1.status, raw1), r1.status, raw1);
-      }
-      if (r1.ok && j1) {
-        const found = this.extractReelsFromPayload(j1);
-        if (found.length) return found[0];
-      }
+      if (!res.ok || !json || json.status === 'fail' || (json.reels === undefined && json.reels_media === undefined)) return null;
+      return this.extractReelsFromPayload(json);
     } catch (err) {
       if (err instanceof IgRateLimitError) throw err;
+      return null;
     }
-    return null;
   }
 
   /**
-   * 4-layer self-healing story discovery for any list of commenters:
-   * 1. Live GraphQL batch (`PolarisStoriesV3ReelPageStandaloneQuery`, 10 users / 1 request)
-   * 2. Auto-discovers rotated `doc_id`s from Instagram's live JS bundles (`requireLazy` + `cdninstagram.com`)
-   * 3. Same-origin `/stories/{username}/` SSR HTML fallback (100% immune to `doc_id` rotation)
-   * 4. Classic REST `/api/v1/feed/reels_media/?reel_ids=...` fallback
+   * Finds which of the given users have an active story, and returns their reels.
+   *
+   * Every user ends in exactly one bucket, so "checked, no story" is never confused with
+   * "the check failed":
+   *  - `reels`   — users with an active story (items + `seen` watermark included)
+   *  - `checked` — users whose batch succeeded (with or without a story)
+   *  - `failed`  — users whose batch failed; `error` carries the last reason
+   *
+   * Strategy: GraphQL Standalone query, 10 users per request. If the id is stale, the live
+   * id is resolved once (MAIN-world module probe, then bundle scan) and retried; REST batch
+   * is a last resort. Two consecutive failed batches stop the run instead of hammering.
    */
-  public static async fetchReelsMedia(
+  public static async discoverStories(
     usersInput: Array<string | { id: string; username?: string }>,
     opts: {
       shouldCancel?: () => boolean;
-      onProgress?: (checked: number, total: number, found: number) => void;
+      onProgress?: (p: { checked: number; failed: number; total: number; found: number }) => void;
     } = {}
-  ): Promise<IgUserStoryReel[]> {
+  ): Promise<{ reels: IgUserStoryReel[]; checked: number; failed: number; total: number; error?: string; aborted: boolean }> {
     const users: Array<{ id: string; username: string }> = [];
     const seenInput = new Set<string>();
     for (const item of usersInput) {
@@ -1381,103 +1385,89 @@ export class IgWeb {
       seenInput.add(id);
       users.push({ id, username });
     }
-    if (!users.length) return [];
+    const total = users.length;
+    const reels: IgUserStoryReel[] = [];
+    if (!total) return { reels, checked: 0, failed: 0, total, aborted: false };
 
     await this.probeLiveStoryOps();
 
-    const results: IgUserStoryReel[] = [];
+    const usernameById = new Map(users.map((u) => [u.id, u.username]));
     const seenOwners = new Set<string>();
-    const CHUNK = 10;
-    let checkedTotal = 0;
-    let graphqlBroken = false;
-    let didBundleLookup = false;
+    let checked = 0;
+    let failed = 0;
+    let lastError = '';
+    let consecutiveFails = 0;
+    let didDiscovery = false;
+    let aborted = false;
+    let method: 'graphql' | 'rest' = 'graphql';
+    const B = this.STORY_QUERY_BATCH;
 
-    const usernameById = new Map<string, string>();
-    for (const u of users) {
-      if (u.username) usernameById.set(u.id, u.username);
-    }
+    const report = () => opts.onProgress?.({ checked, failed, total, found: reels.length });
 
-    const addReel = (reel: IgUserStoryReel | null) => {
-      if (!reel || seenOwners.has(reel.ownerId)) return;
-      if (!reel.username) {
-        reel.username = usernameById.get(reel.ownerId) || reel.ownerId;
-      }
-      seenOwners.add(reel.ownerId);
-      results.push(reel);
-    };
-
-    for (let i = 0; i < users.length; i += CHUNK) {
+    for (let i = 0; i < total; i += B) {
       if (opts.shouldCancel?.()) break;
-      const chunk = users.slice(i, i + CHUNK);
-      const chunkIds = chunk.map((u) => u.id);
+      const ids = users.slice(i, i + B).map((u) => u.id);
 
-      let chunkDone = false;
-
-      // Layer 1: Fast GraphQL Batch (10 users per POST)
-      if (!graphqlBroken) {
-        let gqlRes = await this.tryGraphqlReelsBatch(chunkIds);
-
-        // Layer 2: If initial doc_ids failed, extract the LIVE doc_ids from Instagram's own JS bundles & retry!
-        if (!gqlRes.ok && !didBundleLookup && !opts.shouldCancel?.()) {
-          didBundleLookup = true;
-          const extraScripts: string[] = [];
-          // Fetching 1 /stories/{username}/ page also reveals the lazy-loaded Stories JS chunks
-          const sampleUser = chunk.find((u) => u.username);
-          if (sampleUser) {
-            const probeHtml = await this.fetchStoryFromHtmlPage(sampleUser.username);
-            extraScripts.push(...probeHtml.scriptUrls);
-            addReel(probeHtml.reel);
-          }
-          await this.discoverOpsFromScripts(extraScripts);
-          if (this.storyQueryMeta?.docId) {
-            gqlRes = await this.tryGraphqlReelsBatch(chunkIds);
-          }
+      let res = await this.tryGraphqlReelsBatch(ids);
+      if (!res.ok && !didDiscovery && !opts.shouldCancel?.()) {
+        didDiscovery = true;
+        this.storyQueryMetaLoaded = true;
+        window.postMessage({ source: 'INSTAMOD_ISOLATED', action: 'PROBE_STORY_OPS' }, '*');
+        await sleep(400);
+        if (!this.isStandaloneStoryQuery(this.storyQueryMeta) || this.deadQueryDocIds.has(this.storyQueryMeta.docId)) {
+          this.bundleDiscoveryAttempted = false;
+          await this.discoverOpsFromScripts();
         }
-
-        if (gqlRes.ok) {
-          for (const reel of gqlRes.reels) addReel(reel);
-          checkedTotal += chunk.length;
-          opts.onProgress?.(checkedTotal, users.length, results.length);
-          chunkDone = true;
-        } else {
-          graphqlBroken = true;
-        }
+        res = await this.tryGraphqlReelsBatch(ids);
+      }
+      let batch: IgUserStoryReel[] | null = res.ok ? res.reels : null;
+      if (!batch && !opts.shouldCancel?.()) {
+        batch = await this.tryRestReelsBatch(ids);
+        if (batch) method = 'rest';
       }
 
-      // Layer 3 & 4: Zero-doc_id `/stories/{username}/` SSR HTML fallback + REST fallback
-      if (!chunkDone) {
-        const CONCURRENCY = 3;
-        for (let k = 0; k < chunk.length; k += CONCURRENCY) {
-          if (opts.shouldCancel?.()) break;
-          const group = chunk.slice(k, k + CONCURRENCY);
-          const groupReels = await Promise.all(
-            group.map(async (u) => {
-              if (seenOwners.has(u.id)) return null;
-              if (u.username) {
-                const { reel } = await this.fetchStoryFromHtmlPage(u.username);
-                if (reel) return reel;
-              }
-              return this.fetchSingleUserStoryRest(u.id).catch(() => null);
-            })
-          );
-          for (const r of groupReels) addReel(r);
-          checkedTotal += group.length;
-          opts.onProgress?.(checkedTotal, users.length, results.length);
-          if (k + CONCURRENCY < chunk.length && !opts.shouldCancel?.()) {
-            await sleep(120);
-          }
+      if (batch) {
+        consecutiveFails = 0;
+        checked += ids.length;
+        const wanted = new Set(ids);
+        for (const reel of batch) {
+          if (!wanted.has(reel.ownerId) || seenOwners.has(reel.ownerId)) continue;
+          if (!reel.username) reel.username = usernameById.get(reel.ownerId) || reel.ownerId;
+          seenOwners.add(reel.ownerId);
+          reels.push(reel);
         }
+      } else {
+        failed += ids.length;
+        lastError = res.error || 'stories request failed';
+        if (++consecutiveFails >= 2) {
+          failed += Math.max(0, total - i - ids.length);
+          aborted = true;
+          report();
+          break;
+        }
+        await sleep(1500);
       }
+      report();
 
-      if (i + CHUNK < users.length && !opts.shouldCancel?.()) {
-        await sleep(180);
-      }
+      if (i + B < total && !opts.shouldCancel?.()) await sleep(350);
     }
 
     console.info(
-      `[SocialMod Stories] checked=${checkedTotal}/${users.length} activeReels=${results.length} method=${graphqlBroken ? 'html+rest' : 'graphql'}`
+      `[SocialMod Stories] total=${total} checked=${checked} failed=${failed} withStory=${reels.length} via=${method}${lastError ? ` lastError="${lastError}"` : ''}`
     );
-    return results;
+    return { reels, checked, failed, total, error: lastError || undefined, aborted };
+  }
+
+  /** Back-compat wrapper: only the reels. Prefer `discoverStories` to see failures. */
+  public static async fetchReelsMedia(
+    usersInput: Array<string | { id: string; username?: string }>,
+    opts: { shouldCancel?: () => boolean; onProgress?: (checked: number, total: number, found: number) => void } = {}
+  ): Promise<IgUserStoryReel[]> {
+    const res = await this.discoverStories(usersInput, {
+      shouldCancel: opts.shouldCancel,
+      onProgress: (p) => opts.onProgress?.(p.checked + p.failed, p.total, p.found),
+    });
+    return res.reels;
   }
 
   /**
@@ -1505,7 +1495,7 @@ export class IgWeb {
       if (!this.storySeenMeta?.docId && !this.bundleDiscoveryAttempted) {
         await this.discoverOpsFromScripts();
       }
-      meta = this.storySeenMeta;
+      meta = this.storySeenMeta || this.STORY_SEEN_FALLBACK;
     }
     if (meta?.docId) {
       const variables: Record<string, unknown> = {

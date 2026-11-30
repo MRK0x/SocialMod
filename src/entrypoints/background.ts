@@ -388,7 +388,7 @@ function sanitizeFilename(name: string): string {
  * to extract the live persisted GraphQL doc_ids for Story fetching and Story seen mutations.
  */
 async function discoverStoryOpsFromBundles(rawUrls: unknown[]): Promise<{
-  query?: { docId: string; friendly: string; varKeys: string[] };
+  query?: { docId: string; friendly: string; varKeys: string[]; providedVars?: string[] };
   seen?: { docId: string; friendly: string; varKeys: string[] };
 }> {
   const safeUrls: string[] = [];
@@ -408,16 +408,17 @@ async function discoverStoryOpsFromBundles(rawUrls: unknown[]): Promise<{
     } catch {
       // Skip invalid URL
     }
-    if (safeUrls.length >= 45) break;
+    if (safeUrls.length >= 160) break;
   }
 
-  let query: { docId: string; friendly: string; varKeys: string[] } | undefined;
+  let query: { docId: string; friendly: string; varKeys: string[]; providedVars?: string[] } | undefined;
   let seen: { docId: string; friendly: string; varKeys: string[] } | undefined;
 
   const QUERY_RE =
-    /(PolarisStoriesV3ReelPage(?:Standalone|Gallery|StandaloneDirect)Query)(?:_instagramRelayOperation|\.graphql)?["'][\s\S]{0,220}?(?:exports\s*=\s*|id\s*:\s*|"id"\s*:\s*)["'](\d{10,24})["']/;
+    /(PolarisStoriesV3ReelPageStandaloneQuery)(?:_instagramRelayOperation|\.graphql)?["'][\s\S]{0,220}?(?:exports\s*=\s*|id\s*:\s*|"id"\s*:\s*)["'](\d{10,24})["']/;
   const QUERY_ALT_RE =
-    /(?:id\s*:\s*|"id"\s*:\s*)["'](\d{10,24})["'][\s\S]{0,180}?(?:name\s*:\s*|"name"\s*:\s*)["'](PolarisStoriesV3ReelPage(?:Standalone|Gallery|StandaloneDirect)Query)["']/;
+    /(?:id\s*:\s*|"id"\s*:\s*)["'](\d{10,24})["'][\s\S]{0,180}?(?:name\s*:\s*|"name"\s*:\s*)["'](PolarisStoriesV3ReelPageStandaloneQuery)["']/;
+  const QUERY_PV_RE = /PolarisStoriesV3ReelPageStandaloneQuery\$Parameters[\s\S]{0,600}?providedVariables:\{([^}]*)\}/;
   const SEEN_RE =
     /((?:use)?Polaris(?:StoriesV3|APIReel)Seen(?:Direct)?Mutation)(?:_instagramRelayOperation|\.graphql)?["'][\s\S]{0,220}?(?:exports\s*=\s*|id\s*:\s*|"id"\s*:\s*)["'](\d{10,24})["']/;
   const SEEN_ALT_RE =
@@ -439,14 +440,16 @@ async function discoverStoryOpsFromBundles(rawUrls: unknown[]): Promise<{
 
     for (const js of texts) {
       if (!js) continue;
-      if (!query && js.includes('PolarisStoriesV3ReelPage')) {
+      if (!query && js.includes('PolarisStoriesV3ReelPageStandaloneQuery')) {
         const m1 = js.match(QUERY_RE);
         const m2 = !m1 ? js.match(QUERY_ALT_RE) : null;
         const friendly = m1 ? m1[1] : m2 ? m2[2] : '';
         const docId = m1 ? m1[2] : m2 ? m2[1] : '';
         if (docId && friendly) {
           const usesArr = js.includes('reel_ids_arr');
-          query = { docId, friendly, varKeys: [usesArr ? 'reel_ids_arr' : 'reel_ids'] };
+          const pvBlock = js.match(QUERY_PV_RE)?.[1] || '';
+          const providedVars = [...pvBlock.matchAll(/(__relay_internal__pv__[A-Za-z0-9_]+)/g)].map((m) => m[1]);
+          query = { docId, friendly, varKeys: [usesArr ? 'reel_ids_arr' : 'reel_ids'], providedVars };
         }
       }
       if (!seen && (js.includes('StoriesV3Seen') || js.includes('APIReelSeen'))) {

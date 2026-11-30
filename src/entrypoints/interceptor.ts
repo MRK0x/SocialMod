@@ -470,7 +470,8 @@ import { HiddenDetector } from '../core/hidden-detector';
     kind: 'STORY_SEEN_META' | 'STORY_QUERY_META',
     docId: string,
     friendly: string,
-    varKeys: string[] = []
+    varKeys: string[] = [],
+    providedVars: string[] = []
   ) => {
     if (!/^\d{6,}$/.test(docId)) return;
     const key = `${docId}:${friendly}`;
@@ -482,7 +483,7 @@ import { HiddenDetector } from '../core/hidden-detector';
       lastQueryMetaKey = key;
     }
     window.postMessage(
-      { source: 'INSTAMOD_MAIN', action: kind, data: { docId, friendly, varKeys } },
+      { source: 'INSTAMOD_MAIN', action: kind, data: { docId, friendly, varKeys, providedVars } },
       '*'
     );
   };
@@ -500,8 +501,6 @@ import { HiddenDetector } from '../core/hidden-detector';
   const STORY_QUERY_MODULES: Array<[string, string, string[]]> = [
     ['PolarisStoriesV3ReelPageStandaloneQuery_instagramRelayOperation', 'PolarisStoriesV3ReelPageStandaloneQuery', ['reel_ids_arr']],
     ['PolarisStoriesV3ReelPageStandaloneQuery.graphql', 'PolarisStoriesV3ReelPageStandaloneQuery', ['reel_ids_arr']],
-    ['PolarisStoriesV3ReelPageGalleryQuery_instagramRelayOperation', 'PolarisStoriesV3ReelPageGalleryQuery', ['reel_ids_arr']],
-    ['PolarisStoriesV3ReelPageGalleryQuery.graphql', 'PolarisStoriesV3ReelPageGalleryQuery', ['reel_ids_arr']],
     ['PolarisStoriesV3ReelPageStandaloneDirectQuery_instagramRelayOperation', 'PolarisStoriesV3ReelPageStandaloneDirectQuery', ['reel_ids_arr']],
     ['PolarisStoriesV3ReelPageStandaloneDirectQuery.graphql', 'PolarisStoriesV3ReelPageStandaloneDirectQuery', ['reel_ids_arr']],
   ];
@@ -520,6 +519,16 @@ import { HiddenDetector } from '../core/hidden-detector';
     const req = (window as any).require;
     const reqLazy = (window as any).requireLazy;
 
+    const queryProvidedVars = (): string[] => {
+      if (typeof req !== 'function') return [];
+      try {
+        const pv = req('PolarisStoriesV3ReelPageStandaloneQuery$Parameters')?.params?.providedVariables;
+        return pv && typeof pv === 'object' ? Object.keys(pv).filter((k) => k.startsWith('__relay_internal__pv__')) : [];
+      } catch {
+        return [];
+      }
+    };
+
     const tryList = (
       kind: 'STORY_QUERY_META' | 'STORY_SEEN_META',
       defs: Array<[string, string, string[]]>
@@ -530,7 +539,7 @@ import { HiddenDetector } from '../core/hidden-detector';
             const mod = req(modName);
             const id = extractDocIdFromModule(mod);
             if (id) {
-              emitStoryOpMeta(kind, id, friendly, defaultVars);
+              emitStoryOpMeta(kind, id, friendly, defaultVars, kind === 'STORY_QUERY_META' ? queryProvidedVars() : []);
               return;
             }
           } catch {
@@ -541,7 +550,7 @@ import { HiddenDetector } from '../core/hidden-detector';
           try {
             reqLazy([modName], (mod: any) => {
               const id = extractDocIdFromModule(mod);
-              if (id) emitStoryOpMeta(kind, id, friendly, defaultVars);
+              if (id) emitStoryOpMeta(kind, id, friendly, defaultVars, kind === 'STORY_QUERY_META' ? queryProvidedVars() : []);
             });
           } catch {
             // Ignored
@@ -554,7 +563,7 @@ import { HiddenDetector } from '../core/hidden-detector';
     tryList('STORY_SEEN_META', STORY_SEEN_MODULES);
   };
 
-  const STORY_QUERY_OP_RE = /PolarisStoriesV3ReelPage(?:Standalone|Gallery|Direct).*Query|ReelsMediaQuery/i;
+  const STORY_QUERY_OP_RE = /PolarisStoriesV3ReelPageStandalone(?:Direct)?Query|ReelsMediaQuery/i;
 
   const captureStorySeenMeta = (url: string, body: string, friendlyHeader: string) => {
     if (!GRAPHQL_RE.test(url) || !body) return;
@@ -579,12 +588,14 @@ import { HiddenDetector } from '../core/hidden-detector';
       return;
     }
 
-    if (
-      STORY_QUERY_OP_RE.test(friendly) ||
-      varKeys.includes('reel_ids_arr') ||
-      (varKeys.includes('reel_ids') && /stor/i.test(friendly))
-    ) {
-      emitStoryOpMeta('STORY_QUERY_META', docId, friendly || 'PolarisStoriesV3ReelPageStandaloneQuery', varKeys);
+    if (varKeys.includes('reel_ids_arr') && (!friendly || STORY_QUERY_OP_RE.test(friendly))) {
+      emitStoryOpMeta(
+        'STORY_QUERY_META',
+        docId,
+        friendly || 'PolarisStoriesV3ReelPageStandaloneQuery',
+        varKeys,
+        varKeys.filter((k) => k.startsWith('__relay_internal__pv__'))
+      );
     }
   };
 

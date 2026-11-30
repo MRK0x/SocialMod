@@ -82,6 +82,8 @@ const COPY = {
     storiesStop: 'إيقاف',
     storiesFound: 'معلّق',
     storiesActive: 'لديهم ستوري',
+    storiesChecked: 'تم فحصهم',
+    storiesFailed: 'فشل فحصهم',
     storiesViewed: 'ستوري مشاهدة',
     storiesSlideOf: 'ستوري',
     storiesGhostNote: 'تم تعطيل تخفي الستوري مؤقتاً لهذه الجلسة فقط وسيعود تلقائياً فور الانتهاء.',
@@ -221,6 +223,8 @@ const COPY = {
     storiesStop: 'Stop',
     storiesFound: 'commenters',
     storiesActive: 'with stories',
+    storiesChecked: 'checked',
+    storiesFailed: 'check failed',
     storiesViewed: 'slides viewed',
     storiesSlideOf: 'slide',
     storiesGhostNote: 'Ghost Story is temporarily bypassed for this session only and restores automatically when done.',
@@ -2083,9 +2087,13 @@ export class RadarPanel {
       const statsRow = this.el('div', 'metrics-row');
       statsRow.append(
         this.el('span', 'm-chip', `${st.commentersFound} ${c.storiesFound}`),
+        this.el('span', 'm-chip', `${st.commentersChecked}/${st.commentersFound} ${c.storiesChecked}`),
         this.el('span', 'm-chip accent', `${st.activeAccounts} ${c.storiesActive}`),
         this.el('span', 'm-chip accent', `${st.slidesViewed}/${st.totalSlides || 0} ${c.storiesViewed}`)
       );
+      if (st.commentersFailed > 0) {
+        statsRow.appendChild(this.el('span', 'm-chip warn', `${st.commentersFailed} ${c.storiesFailed}`));
+      }
       progCard.appendChild(statsRow);
 
       if (st.ghostBypassed) {
@@ -2455,6 +2463,7 @@ const RADAR_CSS = `
     background: rgba(255, 255, 255, 0.05); color: #b8b8c4;
   }
   .m-chip.accent { color: #93c5fd; background: rgba(59, 130, 246, 0.14); font-weight: 600; }
+  .m-chip.warn { color: #fcd34d; background: rgba(245, 158, 11, 0.16); font-weight: 600; }
 
   /* Tools Cards */
   .tool-item, .tool-vault-card {
