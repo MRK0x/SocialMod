@@ -16,6 +16,10 @@ export class IgError extends Error {
   }
 }
 
+export class IgRateLimitError extends IgError {
+  public readonly rateLimited = true;
+}
+
 export type MediaKind = 'photo' | 'video';
 
 export interface UploadedMedia {
@@ -723,6 +727,51 @@ export class IgWeb {
       verified: !!u.is_verified,
     }));
     return { users, count: Number(json?.user_count ?? json?.total_viewer_count ?? users.length), next: json?.next_max_id || undefined };
+  }
+
+  // ───────────────────────── comments ─────────────────────────
+
+  /** Normalizes a media id ("12345_6789" or "12345") or shortcode ("C8x...") into numeric pk. */
+  public static resolvePk(idOrCode: string): string {
+    const clean = String(idOrCode || '').trim();
+    if (!clean) throw new IgError('Missing post identifier.');
+    const head = clean.split('_')[0];
+    if (/^\d{8,}$/.test(head)) return head;
+    if (/^[A-Za-z0-9_-]{5,16}$/.test(clean) && !clean.startsWith('dom_') && !clean.startsWith('page_')) {
+      return this.shortcodeToPk(clean);
+    }
+    throw new IgError('Could not resolve numeric post ID for commenting.');
+  }
+
+  /** Posts a comment on a feed post, carousel, or Reel using Instagram's native web endpoint. */
+  public static async addComment(
+    idOrCode: string,
+    text: string
+  ): Promise<{ id: string; text: string; createdAt: number }> {
+    const trimmed = String(text || '').trim();
+    if (!trimmed) throw new IgError('Comment text cannot be empty.');
+    if (trimmed.length > 2200) throw new IgError('Comment exceeds 2,200 characters.');
+    const pk = this.resolvePk(idOrCode);
+    const r = await this.post(`/api/v1/web/comments/${encodeURIComponent(pk)}/add/`, {
+      comment_text: trimmed,
+    });
+    if (
+      r.status === 429 ||
+      r.json?.spam === true ||
+      /feedback_required|challenge_required|checkpoint_required|try again later|action was blocked|restrict/i.test(r.raw)
+    ) {
+      throw new IgRateLimitError(
+        this.message(r.json, r.status, r.raw) || 'Instagram temporarily restricted commenting.',
+        r.status,
+        r.raw
+      );
+    }
+    const ok = this.ok(r);
+    return {
+      id: String(ok?.id || ok?.comment?.pk || Date.now()),
+      text: String(ok?.text || ok?.comment?.text || trimmed),
+      createdAt: Number(ok?.created_time || ok?.comment?.created_at || Math.floor(Date.now() / 1000)),
+    };
   }
 }
 

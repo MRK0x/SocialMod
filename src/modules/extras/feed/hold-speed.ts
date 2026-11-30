@@ -40,7 +40,14 @@ export class HoldSpeed {
 
   private static onDown = (e: PointerEvent): void => {
     if (e.button !== 0 || e.pointerType === 'touch' || location.pathname.startsWith('/stories/')) return;
-    if (e.target instanceof Element && e.target.closest('button, [role="button"], a, input, textarea')) return;
+    if (
+      e.target instanceof Element &&
+      (e.target.id?.startsWith('instamod-') ||
+        e.target.id?.startsWith('socialmod-') ||
+        e.target.closest('button, [role="button"], a, input, textarea'))
+    ) {
+      return;
+    }
     const video = VideoVisibility.videoAtPoint(e.clientX, e.clientY);
     if (!video || video.paused) return;
     this.start0 = { x: e.clientX, y: e.clientY };

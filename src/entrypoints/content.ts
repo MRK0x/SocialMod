@@ -15,6 +15,8 @@ import { FloatingLauncher } from '../ui/floating-launcher';
 import { PolicyRuntime } from '../policy/runtime';
 import { FocusDmTools } from '../modules/extras/focus-dm-tools';
 import { FeedTools } from '../modules/extras/feed-tools';
+import { RadarRuntime } from '../radar/runtime';
+import { RadarPanel } from '../ui/radar-panel';
 import { ExtractedMediaData, TabMessage, UserSettings } from '../types';
 
 const STEALTH_KEY = '__instamod_stealth__';
@@ -85,6 +87,15 @@ function start(name: string, fn: () => void): void {
         StoryComposer.open();
         sendResponse({ ok: true });
         return;
+      case 'OPEN_RADAR_PANEL':
+        if (!isInstagram) {
+          sendResponse({ ok: false, error: 'not_instagram' });
+          return;
+        }
+        FloatingLauncher.close();
+        RadarPanel.open(message.tab);
+        sendResponse({ ok: true });
+        return;
       case 'CLOSE_FLOATING_PANEL':
         FloatingLauncher.close();
         sendResponse({ ok: true });
@@ -135,5 +146,8 @@ function start(name: string, fn: () => void): void {
     start('FocusDmTools', () => FocusDmTools.init());
     // Beegram-inspired: confirmations, hold-to-speed, inline insights, story expiry, profile & comment tools
     start('FeedTools', () => FeedTools.init());
+    // AI Post Radar + Tools Vault + Smart AI Auto-Comment
+    start('RadarRuntime', () => RadarRuntime.init());
+    start('RadarPanel', () => RadarPanel.init());
   }
 })();

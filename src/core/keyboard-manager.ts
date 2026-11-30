@@ -17,16 +17,26 @@ export class KeyboardManager {
         if (!settings.enableShortcuts) return;
         if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-        // Ignore typing inside inputs, comments, search, and DM composers
-        // Inside Shadow DOM (AI drawer, composer) e.target is the host: use the real origin
-        const target = (e.composedPath()[0] as HTMLElement | null) || (e.target as HTMLElement | null);
+        // Ignore typing inside inputs, comments, search, DM composers, and closed Shadow DOM hosts
+        const hostEl = e.target as HTMLElement | null;
+        if (
+          hostEl &&
+          (hostEl.id === 'socialmod-radar' ||
+            hostEl.id === 'instamod-focus-lock' ||
+            hostEl.id === 'instamod-dm-tools' ||
+            hostEl.id === 'instamod-feed-ui')
+        ) {
+          return;
+        }
+        const target = (e.composedPath()[0] as HTMLElement | null) || hostEl;
         if (
           target &&
           (target.tagName === 'INPUT' ||
             target.tagName === 'TEXTAREA' ||
             target.tagName === 'SELECT' ||
+            target.tagName === 'BUTTON' ||
             target.isContentEditable ||
-            (typeof target.closest === 'function' && target.closest('[contenteditable="true"], [role="textbox"]')))
+            (typeof target.closest === 'function' && target.closest('[contenteditable="true"], [role="textbox"], button')))
         ) {
           return;
         }

@@ -317,6 +317,52 @@
 
       <!-- Tools -->
       <section class="pane" id="tab-tools">
+        <span class="field-label" data-i18n="lblRadar"></span>
+        <div class="card-group">
+          <div class="row">
+            <div class="row-text"><span class="row-title" data-i18n="tRadarEnabled"></span><span class="row-sub" data-i18n="dRadarEnabled"></span></div>
+            <label class="toggle"><input type="checkbox" data-radar="enabled"><span class="track"></span></label>
+          </div>
+          <div class="row">
+            <div class="row-text"><span class="row-title" data-i18n="tRadarAuto"></span><span class="row-sub" data-i18n="dRadarAuto"></span></div>
+            <label class="toggle"><input type="checkbox" data-radar="autoScan"><span class="track"></span></label>
+          </div>
+          <div class="row row-stack">
+            <span class="row-title" data-i18n="tRadarDwell"></span>
+            <div class="seg" role="radiogroup" data-radar-choice="dwellSeconds">
+              <button type="button" class="seg-opt" role="radio" data-value="3">3s</button>
+              <button type="button" class="seg-opt" role="radio" data-value="4">4s</button>
+              <button type="button" class="seg-opt" role="radio" data-value="6">6s</button>
+              <button type="button" class="seg-opt" role="radio" data-value="8">8s</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-text"><span class="row-title" data-i18n="tRadarHover"></span><span class="row-sub" data-i18n="dRadarHover"></span></div>
+            <label class="toggle"><input type="checkbox" data-radar="manualButton"><span class="track"></span></label>
+          </div>
+          <div class="row row-stack">
+            <span class="row-title" data-i18n="tRadarCommentMode"></span>
+            <div class="seg" role="radiogroup" data-radar-choice="commentMode">
+              <button type="button" class="seg-opt" role="radio" data-value="suggest" data-i18n="optCmSuggest"></button>
+              <button type="button" class="seg-opt" role="radio" data-value="auto" data-i18n="optCmAuto"></button>
+              <button type="button" class="seg-opt" role="radio" data-value="off" data-i18n="optCmOff"></button>
+            </div>
+            <span class="row-sub" data-i18n="dRadarCommentMode"></span>
+          </div>
+          <div class="row row-stack">
+            <span class="row-title" data-i18n="tRadarCommentStyle"></span>
+            <div class="seg seg-2x2" role="radiogroup" data-radar-choice="commentStyle">
+              <button type="button" class="seg-opt" role="radio" data-value="auto" data-i18n="optCsAuto"></button>
+              <button type="button" class="seg-opt" role="radio" data-value="info" data-i18n="optCsInfo"></button>
+              <button type="button" class="seg-opt" role="radio" data-value="funny" data-i18n="optCsFunny"></button>
+              <button type="button" class="seg-opt" role="radio" data-value="question" data-i18n="optCsQuestion"></button>
+            </div>
+          </div>
+          <div class="row row-action">
+            <button id="btn-open-radar" class="action-btn" type="button" data-i18n="btnOpenRadar"></button>
+          </div>
+        </div>
+
         <span class="field-label" data-i18n="lblExtras"></span>
         <div class="card-group">
           <div class="row">
@@ -587,10 +633,10 @@
         <textarea id="list-shield-sites" class="code-box list-box" dir="ltr" spellcheck="false" placeholder="youtube.com"></textarea>
         <button id="btn-save-shield-sites" class="ghost-btn" type="button" data-i18n="btnSaveSites"></button>
 
-        <div class="acct-card" id="shield-model-card">
-          <div class="acct-head">
+        <div class="info-card" id="shield-model-card">
+          <div class="info-head">
             <span class="status-dot" id="shield-dot"></span>
-            <span class="acct-title" data-i18n="tShieldModels"></span>
+            <span class="info-title" data-i18n="tShieldModels"></span>
             <span class="acct-state" id="shield-state"></span>
           </div>
           <p class="info-sub" data-i18n="dShieldModels"></p>
@@ -672,6 +718,8 @@
           <div class="row stat"><span class="row-title" data-i18n="diagMusic"></span><span class="stat-val" id="diag-musicFiltered">-</span></div>
           <div class="row stat"><span class="row-title" data-i18n="diagShield"></span><span class="stat-val" id="diag-imagesShielded">-</span></div>
           <div class="row stat"><span class="row-title" data-i18n="diagPolicy"></span><span class="stat-val" id="diag-policyHidden">-</span></div>
+          <div class="row stat"><span class="row-title" data-i18n="diagRadar"></span><span class="stat-val" id="diag-radarScanned">-</span></div>
+          <div class="row stat"><span class="row-title" data-i18n="diagComments"></span><span class="stat-val" id="diag-commentsPosted">-</span></div>
           <div class="row stat stat-col"><span class="row-title" data-i18n="diagError"></span><span class="stat-val err ltr" id="diag-lastError">-</span></div>
         </div>
 

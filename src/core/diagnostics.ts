@@ -17,6 +17,8 @@ export class Diagnostics {
     musicFiltered: 0,
     imagesShielded: 0,
     policyHidden: 0,
+    radarScanned: 0,
+    commentsPosted: 0,
     lastError: '',
   };
 

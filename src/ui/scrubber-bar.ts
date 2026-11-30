@@ -3,6 +3,7 @@ import { MediaRegistry } from '../core/media-registry';
 import { SettingsManager } from '../core/settings';
 import { I18n } from '../core/i18n';
 import { AiDrawer } from './ai-drawer';
+import { RadarPanel } from './radar-panel';
 import { OsdToast } from './osd-toast';
 import { ExtractedMediaData } from '../types';
 import { VideoVisibility } from '../core/video-visibility';
@@ -50,6 +51,7 @@ export class PlayerHud {
   private dlBtn!: HTMLButtonElement;
   private tagsBtn!: HTMLButtonElement;
   private tagsCountEl!: HTMLElement;
+  private radarBtn!: HTMLButtonElement;
   private aiBtn!: HTMLButtonElement;
 
   private tagsPopover!: HTMLElement;
@@ -77,6 +79,11 @@ export class PlayerHud {
     this.startLoop();
 
     MediaRegistry.onUpdate(() => {
+      if (this.activeVideo) {
+        this.refreshMediaMetadata();
+      }
+    });
+    SettingsManager.onChange(() => {
       if (this.activeVideo) {
         this.refreshMediaMetadata();
       }
@@ -139,6 +146,7 @@ export class PlayerHud {
     }
 
     this.dlBtn.style.display = settings.enableDownload && Platform.current().download ? 'inline-flex' : 'none';
+    this.radarBtn.style.display = Platform.isInstagram() && settings.radar.enabled ? 'inline-flex' : 'none';
 
     if (this.popoverOpen) {
       this.renderPopoverContent();
@@ -537,6 +545,7 @@ export class PlayerHud {
         <button class="icon-btn btn-tags" style="display:none" title="Tags & Mentions">
           ${Icons.tag}<span class="tags-count">0</span>
         </button>
+        <button class="icon-btn btn-radar" style="display:none" title="AI Post Radar">${Icons.radar}</button>
         <button class="icon-btn btn-ai" title="AI Insights">${Icons.sparkles}</button>
       </div>
 
@@ -563,6 +572,7 @@ export class PlayerHud {
     this.dlBtn = this.shadow.querySelector('.btn-dl')!;
     this.tagsBtn = this.shadow.querySelector('.btn-tags')!;
     this.tagsCountEl = this.shadow.querySelector('.tags-count')!;
+    this.radarBtn = this.shadow.querySelector('.btn-radar')!;
     this.aiBtn = this.shadow.querySelector('.btn-ai')!;
     this.tagsPopover = this.shadow.querySelector('.tags-popover')!;
   }
@@ -778,6 +788,14 @@ export class PlayerHud {
         this.tagsPopover.classList.remove('open');
         this.capsule.classList.remove('pinned');
       }
+    });
+
+    // AI Post Radar
+    this.radarBtn.addEventListener('click', () => {
+      if (!this.activeVideo) return;
+      const media = MediaRegistry.resolveForVideo(this.activeVideo);
+      const cardEl = MediaRegistry.findCardRoot(this.activeVideo);
+      RadarPanel.scanAndOpen(media, cardEl);
     });
 
     // AI Drawer

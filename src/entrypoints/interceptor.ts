@@ -83,12 +83,28 @@ import { HiddenDetector } from '../core/hidden-detector';
       }
     }
 
-    // Best image URL
+    // Best image URL + Carousel slide image URLs
     let imageUrl: string | undefined;
     if (node.image_versions2?.candidates?.length > 0) {
       imageUrl = node.image_versions2.candidates[0].url;
     } else if (node.display_url) {
       imageUrl = node.display_url;
+    }
+
+    let carouselUrls: string[] | undefined;
+    if (Array.isArray(node.carousel_media) && node.carousel_media.length > 0) {
+      const slides: string[] = [];
+      for (const slide of node.carousel_media.slice(0, 8)) {
+        const u = slide?.image_versions2?.candidates?.[0]?.url || slide?.display_url || slide?.display_uri;
+        if (typeof u === 'string' && u.startsWith('https://') && !slides.includes(u)) slides.push(u);
+        if (!videoUrl && Array.isArray(slide?.video_versions) && slide.video_versions[0]?.url) {
+          videoUrl = slide.video_versions[0].url;
+        }
+      }
+      if (slides.length > 0) {
+        carouselUrls = slides;
+        if (!imageUrl) imageUrl = slides[0];
+      }
     }
 
     // Caption
@@ -146,12 +162,17 @@ import { HiddenDetector } from '../core/hidden-detector';
     }
 
     // Hashtags & Locations
-    const hashtags: string[] = [];
+    const hashtagsSet = new Set<string>();
     if (Array.isArray(node.story_hashtags)) {
       for (const h of node.story_hashtags) {
-        if (h.hashtag?.name) hashtags.push(h.hashtag.name);
+        if (h.hashtag?.name) hashtagsSet.add(String(h.hashtag.name).toLowerCase());
       }
     }
+    if (caption) {
+      const matches = caption.match(/#[\p{L}\p{N}_]+/gu) || [];
+      for (const m of matches) hashtagsSet.add(m.slice(1).toLowerCase());
+    }
+    const hashtags = Array.from(hashtagsSet);
 
     const locations: string[] = [];
     if (Array.isArray(node.story_locations)) {
@@ -233,6 +254,7 @@ import { HiddenDetector } from '../core/hidden-detector';
       mediaType,
       videoUrl,
       imageUrl,
+      ...(carouselUrls ? { carouselUrls } : {}),
       caption,
       owner,
       taggedUsers,
@@ -248,7 +270,9 @@ import { HiddenDetector } from '../core/hidden-detector';
   // Stories tray entries (username + expiry) collected per response, posted once
   let trayBatch: Array<{ username: string; expiringAt: number }> = [];
 
-  const deepWalkJson = (obj: any, maxDepth = 7, depth = 0) => {
+  let sponsoredSet = new WeakSet<object>();
+
+  const deepWalkJson = (obj: any, maxDepth = 9, depth = 0) => {
     if (!obj || depth > maxDepth || typeof obj !== 'object') return;
 
     // A reel (story bucket) in the tray: {expiring_at, user{username}, latest_reel_media | items | reel_type}
@@ -266,6 +290,7 @@ import { HiddenDetector } from '../core/hidden-detector';
     if (!Array.isArray(obj) && hasAdMarkers(obj)) {
       const child = obj.media || obj.node?.media;
       if (child && typeof child === 'object') {
+        sponsoredSet.add(child);
         const parsed = parseMediaNode(child, true);
         if (parsed) emitData(parsed);
       }
@@ -273,9 +298,11 @@ import { HiddenDetector } from '../core/hidden-detector';
 
     // Check if current node is a media item
     if (
+      !sponsoredSet.has(obj) &&
       (obj.pk || obj.id) &&
       (obj.video_versions ||
         obj.image_versions2 ||
+        obj.carousel_media ||
         obj.reel_mentions ||
         obj.story_bloks_stickers ||
         obj.media_type)
@@ -296,18 +323,33 @@ import { HiddenDetector } from '../core/hidden-detector';
     }
   };
 
-  const processResponseText = (url: string, text: string) => {
-    try {
-      if (text.charCodeAt(0) !== 123 && text.charCodeAt(0) !== 91) return; // Not JSON '{' or '['
-      const json = JSON.parse(text);
+  const processResponseText = (_url: string, rawText: string) => {
+    const text = rawText.replace(/^\s*for\s*\(\s*;\s*;\s*\)\s*;/, '').trimStart();
+    if (!text) return;
+    const parseOne = (chunk: string) => {
+      if (chunk.charCodeAt(0) !== 123 && chunk.charCodeAt(0) !== 91) return;
+      const json = JSON.parse(chunk);
       trayBatch = [];
+      sponsoredSet = new WeakSet<object>();
       deepWalkJson(json);
       if (trayBatch.length) {
         window.postMessage({ source: 'INSTAMOD_MAIN', action: 'STORY_TRAY', data: trayBatch.slice(0, 300) }, '*');
         trayBatch = [];
       }
+    };
+    try {
+      parseOne(text);
     } catch {
-      // Ignored
+      // Streaming GraphQL responses arrive as newline-delimited JSON objects
+      for (const line of text.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          parseOne(trimmed);
+        } catch {
+          // Ignore malformed chunk
+        }
+      }
     }
   };
 

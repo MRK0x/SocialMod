@@ -15,6 +15,9 @@ import {
   MODEL_SUGGESTIONS,
   PlatformId,
   PolicySettings,
+  RadarCommentMode,
+  RadarCommentStyle,
+  RadarSettings,
   ThemePreset,
   UserSettings,
 } from '../types';
@@ -294,6 +297,28 @@ const UI_COPY = {
     errNoModel: 'اكتب اسم النموذج المطلوب.',
 
     lblStory: 'نشر الستوري',
+    lblRadar: 'رادار الذكاء والتعليق التلقائي',
+    tRadarEnabled: 'تفعيل رادار المنشورات الذكي',
+    dRadarEnabled: 'يلتقط الصور والكاروسيل والريلز ويستخرج الأدوات ويفكك الخوارزمية',
+    tRadarAuto: 'التقاط تلقائي أثناء التصفح',
+    dRadarAuto: 'فحص المنشور الذي تتوقف عنده تلقائياً وحفظ أدواته بالخزنة',
+    tRadarDwell: 'مدة التوقف قبل الفحص التلقائي',
+    tRadarHover: 'زر فحص سريع على المنشورات',
+    dRadarHover: 'شريحة علوية على المنشور وزر داخل شريط الفيديو للفحص الفوري',
+    tRadarCommentMode: 'وضع التعليق الذكي',
+    optCmSuggest: 'اقتراح بضغطة',
+    optCmAuto: 'تلقائي كامل',
+    optCmOff: 'متوقف',
+    dRadarCommentMode: 'التلقائي يرسل بعد عدّاد 6 ثوانٍ قابل للإلغاء وبحدود حماية للحساب',
+    tRadarCommentStyle: 'أسلوب التعليق الافتراضي',
+    optCsAuto: 'تلقائي ✨',
+    optCsInfo: 'معلومة 💡',
+    optCsFunny: 'تحشيش 😂',
+    optCsQuestion: 'سؤال 💬',
+    btnOpenRadar: 'فتح خزنة الأدوات والرادار',
+    radarOpened: 'تم فتح لوحة الرادار في صفحة إنستقرام',
+    diagRadar: 'منشورات فحصها الرادار',
+    diagComments: 'تعليقات ذكية منشورة',
     tStoryUploader: 'نشر ستوري من المتصفح',
     dStoryUploader: 'تجريبي: زر عائم في إنستقرام لرفع صورة أو فيديو كستوري',
     lblAgents: 'وكلاء الذكاء الاصطناعي (MCP)',
@@ -611,6 +636,28 @@ const UI_COPY = {
     errNoModel: 'Enter a model name.',
 
     lblStory: 'Stories',
+    lblRadar: 'AI Post Radar & Smart Comment',
+    tRadarEnabled: 'Enable AI Post Radar',
+    dRadarEnabled: 'Scans photos, carousels, and Reels to extract tools and decode virality',
+    tRadarAuto: 'Auto-scan while browsing',
+    dRadarAuto: 'Automatically analyze posts you dwell on and save tools to your vault',
+    tRadarDwell: 'Dwell time before auto-scan',
+    tRadarHover: 'Quick scan button on posts',
+    dRadarHover: 'Top hover chip on posts and Radar button in the video HUD',
+    tRadarCommentMode: 'Smart comment mode',
+    optCmSuggest: '1-click suggest',
+    optCmAuto: 'Guarded auto',
+    optCmOff: 'Off',
+    dRadarCommentMode: 'Auto mode posts after a cancellable 6s countdown with strict account caps',
+    tRadarCommentStyle: 'Default comment tone',
+    optCsAuto: 'Auto ✨',
+    optCsInfo: 'Insight 💡',
+    optCsFunny: 'Witty 😂',
+    optCsQuestion: 'Question 💬',
+    btnOpenRadar: 'Open Radar & Tools Vault',
+    radarOpened: 'Radar drawer opened on the Instagram page',
+    diagRadar: 'Posts scanned by Radar',
+    diagComments: 'Smart comments posted',
     tStoryUploader: 'Post stories from the browser',
     dStoryUploader: 'Experimental: floating button on Instagram to upload a photo or video story',
     lblAgents: 'AI agents (MCP)',
@@ -1550,7 +1597,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const base = normalizeBase(inputBase.value);
     if (!base) return;
     try {
-      const granted = await chrome.permissions.contains({ origins: [`${base.origin}/*`] });
+      const originPattern = `${base.protocol}//${base.hostname}/*`;
+      const granted = await chrome.permissions.contains({ origins: [originPattern] });
       if (!granted) return;
       modelHintMode = 'loading';
       renderModelHint();
@@ -1838,8 +1886,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
       // Must run synchronously inside the click (user gesture) before any await
+      const originPattern = `${url.protocol}//${url.hostname}/*`;
       chrome.permissions
-        .request({ origins: [`${url.origin}/*`] })
+        .request({ origins: [originPattern] })
         .then((granted) => {
           persistAi(model, url.href.replace(/\/+$/, ''));
           if (granted) {
@@ -1883,11 +1932,76 @@ document.addEventListener('DOMContentLoaded', async () => {
   // ── Tools ───────────────────────────────────────────────────────────
   const toolsMsg = document.getElementById('tools-msg') as HTMLElement;
   const btnPostStory = document.getElementById('btn-post-story') as HTMLButtonElement;
+  const btnOpenRadar = document.getElementById('btn-open-radar') as HTMLButtonElement | null;
+
+  const getRadar = (): RadarSettings => ({
+    ...DEFAULT_SETTINGS.radar,
+    ...(SettingsManager.get().radar || {}),
+  });
+  const saveRadar = (mutate: (r: RadarSettings) => void) => {
+    const next = getRadar();
+    mutate(next);
+    return SettingsManager.set({ radar: next });
+  };
+
+  document.querySelectorAll<HTMLInputElement>('input[data-radar]').forEach((el) => {
+    const key = el.dataset.radar as 'enabled' | 'autoScan' | 'manualButton';
+    el.checked = Boolean(getRadar()[key]);
+    el.addEventListener('change', () => saveRadar((r) => { r[key] = el.checked; }));
+  });
+
+  const syncRadarChoice = (group: HTMLElement) => {
+    const key = group.dataset.radarChoice as keyof RadarSettings;
+    const value = String(getRadar()[key]);
+    group.querySelectorAll<HTMLButtonElement>('.seg-opt').forEach((b) => {
+      const on = b.dataset.value === value;
+      b.classList.toggle('selected', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+  };
+  document.querySelectorAll<HTMLElement>('[data-radar-choice]').forEach((group) => {
+    syncRadarChoice(group);
+    group.querySelectorAll<HTMLButtonElement>('.seg-opt').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const key = group.dataset.radarChoice as 'dwellSeconds' | 'commentMode' | 'commentStyle';
+        const raw = btn.dataset.value || '';
+        await saveRadar((r) => {
+          if (key === 'dwellSeconds') {
+            r.dwellSeconds = Math.max(2, Math.min(15, Number(raw) || 4));
+          } else if (key === 'commentMode') {
+            r.commentMode = raw as RadarCommentMode;
+          } else if (key === 'commentStyle') {
+            r.commentStyle = raw as RadarCommentStyle;
+          }
+        });
+        syncRadarChoice(group);
+      });
+    });
+  });
 
   const getActiveTab = async (): Promise<chrome.tabs.Tab | undefined> => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     return tab;
   };
+
+  btnOpenRadar?.addEventListener('click', async () => {
+    const tab = await getActiveTab();
+    if (!tab?.id || (tab.url && !INSTAGRAM_URL_RE.test(tab.url))) {
+      flash(toolsMsg, c('storyNotIg'), 'warn', 3500);
+      return;
+    }
+    try {
+      const res = await chrome.tabs.sendMessage(tab.id, { action: 'OPEN_RADAR_PANEL', tab: 'tools' });
+      if (res?.ok) {
+        flash(toolsMsg, c('radarOpened'));
+        if (window.top === window) setTimeout(() => window.close(), 500);
+      } else {
+        flash(toolsMsg, String(res?.error || c('storyNoAnswer')), 'error', 5000);
+      }
+    } catch {
+      flash(toolsMsg, c('storyNoAnswer'), 'error', 5000);
+    }
+  });
 
   btnPostStory.addEventListener('click', async () => {
     if (!SettingsManager.get().storyUploader) {
@@ -1958,6 +2072,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       'musicFiltered',
       'imagesShielded',
       'policyHidden',
+      'radarScanned',
+      'commentsPosted',
     ] as const).forEach(
       (k) => setStat(k, nf.format(Number(snap?.[k] || 0)))
     );
@@ -2060,6 +2176,33 @@ function sanitizeImportedSettings(raw: unknown): Partial<UserSettings> | null {
         if (typeof a.webSources === 'boolean') ai.webSources = a.webSources;
         if (typeof a.videoVision === 'boolean') ai.videoVision = a.videoVision;
         out.ai = ai;
+      }
+    } else if (key === 'radar') {
+      if (val && typeof val === 'object') {
+        const r = val as Record<string, unknown>;
+        const radar: RadarSettings = { ...DEFAULT_SETTINGS.radar };
+        if (typeof r.enabled === 'boolean') radar.enabled = r.enabled;
+        if (typeof r.autoScan === 'boolean') radar.autoScan = r.autoScan;
+        if (typeof r.dwellSeconds === 'number' && Number.isFinite(r.dwellSeconds)) {
+          radar.dwellSeconds = Math.max(2, Math.min(15, Math.round(r.dwellSeconds)));
+        }
+        if (typeof r.manualButton === 'boolean') radar.manualButton = r.manualButton;
+        if (r.commentMode === 'off' || r.commentMode === 'suggest' || r.commentMode === 'auto') {
+          radar.commentMode = r.commentMode;
+        }
+        if (r.commentStyle === 'auto' || r.commentStyle === 'info' || r.commentStyle === 'funny' || r.commentStyle === 'question') {
+          radar.commentStyle = r.commentStyle;
+        }
+        if (typeof r.maxPerHour === 'number' && Number.isFinite(r.maxPerHour)) {
+          radar.maxPerHour = Math.max(1, Math.min(20, Math.round(r.maxPerHour)));
+        }
+        if (typeof r.maxPerDay === 'number' && Number.isFinite(r.maxPerDay)) {
+          radar.maxPerDay = Math.max(1, Math.min(60, Math.round(r.maxPerDay)));
+        }
+        if (typeof r.cooldownSeconds === 'number' && Number.isFinite(r.cooldownSeconds)) {
+          radar.cooldownSeconds = Math.max(20, Math.min(600, Math.round(r.cooldownSeconds)));
+        }
+        out.radar = radar;
       }
     } else if (typeof val === typeof def) {
       if (typeof val === 'number' && !Number.isFinite(val)) continue;

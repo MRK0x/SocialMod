@@ -141,27 +141,7 @@ async function updateDeclarativeRules(): Promise<void> {
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   // Download dispatcher
-  // Proxy an Instagram API call through the service worker: host_permissions bypass CORS,
-  // and web cookies (.instagram.com) are sent to app hosts like i.instagram.com.
-  if (message?.action === 'IG_API' && typeof message.url === 'string' && /^https:\/\/[a-z.]*instagram\.com\//.test(message.url)) {
-    (async () => {
-      try {
-        const res = await fetch(message.url, {
-          method: message.method || 'GET',
-          credentials: 'include',
-          headers: message.headers || {},
-          body: message.body,
-        });
-        const text = await res.text();
-        sendResponse({ ok: res.ok, status: res.status, text: text.slice(0, 300000) });
-      } catch (err: any) {
-        sendResponse({ ok: false, status: 0, error: err?.message || String(err) });
-      }
-    })();
-    return true;
-  }
-
-  if (message?.action === 'DOWNLOAD_MEDIA' && message.url) {
+  if (message?.action === 'DOWNLOAD_MEDIA' && typeof message.url === 'string' && /^(https:|blob:|data:text\/)/.test(message.url)) {
     chrome.downloads.download(
       {
         url: message.url,

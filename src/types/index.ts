@@ -149,6 +149,29 @@ export const MODEL_SUGGESTIONS: Record<AIProvider, string[]> = {
   claude: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
 };
 
+export type RadarCommentMode = 'off' | 'suggest' | 'auto';
+export type RadarCommentStyle = 'auto' | 'info' | 'funny' | 'question';
+
+export interface RadarSettings {
+  enabled: boolean;
+  /** Automatically scan posts/reels after dwelling on them */
+  autoScan: boolean;
+  /** Dwell threshold in seconds before auto-scanning (2..15) */
+  dwellSeconds: number;
+  /** Show quick Radar scan button on hovered posts/carousels/reels */
+  manualButton: boolean;
+  /** off | suggest (1-click send/edit) | auto (guarded auto-comment) */
+  commentMode: RadarCommentMode;
+  /** Default style: auto | info | funny (witty/Iraqi-Arabic) | question */
+  commentStyle: RadarCommentStyle;
+  /** Max auto-comments per rolling hour */
+  maxPerHour: number;
+  /** Max auto-comments per rolling 24h */
+  maxPerDay: number;
+  /** Minimum cooldown seconds between auto-comments */
+  cooldownSeconds: number;
+}
+
 export interface UserSettings {
   language: Language;
   reelsScrubber: boolean;
@@ -178,6 +201,8 @@ export interface UserSettings {
   policy: PolicySettings;
   /** Beegram-inspired tools (see docs/research/instagram-ios-454-analysis.md) */
   extras: ExtrasSettings;
+  /** AI Post Radar + Smart AI Auto-Comment */
+  radar: RadarSettings;
   /** Generic video tools + AI on other platforms (Instagram is always on) */
   platforms: Record<Exclude<PlatformId, 'instagram'>, boolean>;
   seekStepSeconds: number;
@@ -224,6 +249,17 @@ export const DEFAULT_SETTINGS: UserSettings = {
     dmBackground: false,
     reelsLock: { enabled: false, codeHash: '' },
     quietHours: { enabled: false, from: '23:00', to: '07:00', mode: 'block_reels' },
+  },
+  radar: {
+    enabled: true,
+    autoScan: true,
+    dwellSeconds: 4,
+    manualButton: true,
+    commentMode: 'suggest',
+    commentStyle: 'auto',
+    maxPerHour: 6,
+    maxPerDay: 20,
+    cooldownSeconds: 90,
   },
   policy: {
     music: { enabled: false, action: 'mute', licensed: true, inVideo: false, sensitivity: 'medium' },
@@ -278,6 +314,8 @@ export interface DiagnosticsSnapshot {
   musicFiltered: number;
   imagesShielded: number;
   policyHidden: number;
+  radarScanned: number;
+  commentsPosted: number;
   lastError: string;
 }
 
@@ -302,6 +340,8 @@ export interface ExtractedMediaData {
   mediaType: 'image' | 'video' | 'carousel';
   videoUrl?: string;
   imageUrl?: string;
+  /** High-resolution slide image URLs when mediaType is 'carousel' */
+  carouselUrls?: string[];
   caption?: string;
   owner?: {
     pk: string;
@@ -354,6 +394,8 @@ export interface AiRequest {
   prompt: string;
   /** JPEG frames (base64, no data: prefix) sampled across the video */
   frames?: string[];
+  /** Direct CDN image URLs (photos / carousel slides) fetched & downscaled in background */
+  imageUrls?: string[];
   /** Direct CDN mp4, for models that can watch + listen to the whole video */
   videoUrl?: string;
   webSources: boolean;
@@ -375,6 +417,7 @@ export interface AiResult {
 export type TabMessage =
   | { action: 'GET_DIAGNOSTICS' } // -> DiagnosticsSnapshot & { platform: PlatformId }
   | { action: 'OPEN_STORY_COMPOSER' } // -> { ok: boolean; error?: string }
+  | { action: 'OPEN_RADAR_PANEL'; tab?: 'live' | 'tools' | 'history' } // -> { ok: boolean; error?: string }
   | { action: 'CLOSE_FLOATING_PANEL' }; // -> { ok: true }
 
 /** Speech-to-text request handled by the background (provider chosen automatically). */

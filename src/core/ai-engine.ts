@@ -32,8 +32,21 @@ export interface AnalyzeExtras {
   transcript?: string;
 }
 
-/** Inline video limit: Gemini caps a whole request at ~20 MB. */
-const MAX_INLINE_VIDEO_BYTES = 18 * 1024 * 1024;
+/** Inline video limit: 14 MB binary ≈ 18.7 MB Base64, safely under Gemini's 20 MB ceiling. */
+const MAX_INLINE_VIDEO_BYTES = 14 * 1024 * 1024;
+const MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024;
+const ALLOWED_MEDIA_HOST_RE =
+  /(^|\.)(cdninstagram\.com|fbcdn\.net|instagram\.com|twimg\.com|tiktokcdn\.com|tiktokcdn-us\.com|ytimg\.com|googlevideo\.com)$/i;
+
+function isAllowedMediaUrl(raw?: string): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' && ALLOWED_MEDIA_HOST_RE.test(u.hostname);
+  } catch {
+    return false;
+  }
+}
 const VISUAL_ACTIONS: AiAction[] = ['video_deep', 'find_sources', 'transcript_sources', 'ask'];
 /** Long transcripts are clipped so the analysis request stays small and fast. */
 const MAX_TRANSCRIPT_CHARS = 12000;
@@ -184,6 +197,10 @@ Link: ${media.shortcode ? `https://www.instagram.com/reel/${media.shortcode}/` :
    * An explicitly chosen provider is tried first.
    */
   public static async complete(req: AiRequest, ctx: EngineContext): Promise<RoutedAiResult> {
+    if ((!req.frames || req.frames.length === 0) && req.imageUrls?.length) {
+      const fetched = await this.fetchImagesAsJpegBase64(req.imageUrls.slice(0, 4));
+      if (fetched.length > 0) req = { ...req, frames: fetched };
+    }
     const task: AiTask = req.videoUrl ? 'video' : req.frames?.length ? 'vision' : req.webSources ? 'sources' : 'text';
     const candidates = AiRouter.pick(task, ctx.conn, req.provider);
     if (!candidates.length) throw new Error(AiRouter.noneConnectedMessage(ctx.lang, task));
@@ -357,10 +374,11 @@ Link: ${media.shortcode ? `https://www.instagram.com/reel/${media.shortcode}/` :
   }
 
   private static async fetchSubtitles(url: string): Promise<string | null> {
+    if (!isAllowedMediaUrl(url)) return null;
     try {
-      const res = await fetch(url, { credentials: 'omit' });
+      const res = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(15_000) });
       if (!res.ok) return null;
-      const raw = await res.text();
+      const raw = (await res.text()).slice(0, 500_000);
       const lines: string[] = [];
       let stamp = '';
       for (const line of raw.split(/\r?\n/)) {
@@ -404,7 +422,10 @@ Link: ${media.shortcode ? `https://www.instagram.com/reel/${media.shortcode}/` :
     );
     if (!res.ok) throw new Error(`(${res.status}) ${await res.text()}`);
     const data = await res.json();
-    return (data.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || '').join('');
+    return (data.candidates?.[0]?.content?.parts || [])
+      .filter((p: any) => p.text && !p.thought)
+      .map((p: any) => p.text)
+      .join('');
   }
 
   private static async transcribeOpenRouter(wav: string, instruction: string, model: string, apiKey: string): Promise<string> {
@@ -446,11 +467,52 @@ Link: ${media.shortcode ? `https://www.instagram.com/reel/${media.shortcode}/` :
     return data.text || '';
   }
 
+  /** Downloads & downscales photo/carousel slides in the SW so CORS never taints canvases. */
+  private static async fetchImagesAsJpegBase64(urls: string[]): Promise<string[]> {
+    const out: string[] = [];
+    for (const url of urls) {
+      if (!isAllowedMediaUrl(url)) continue;
+      try {
+        const res = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(15_000) });
+        if (!res.ok) continue;
+        const declared = Number(res.headers.get('content-length') || 0);
+        if (declared > MAX_INLINE_IMAGE_BYTES) continue;
+        const rawBuf = new Uint8Array(await res.arrayBuffer());
+        if (!rawBuf.byteLength || rawBuf.byteLength > MAX_INLINE_IMAGE_BYTES) continue;
+
+        if (typeof createImageBitmap === 'function' && typeof OffscreenCanvas !== 'undefined') {
+          const blob = new Blob([rawBuf], { type: res.headers.get('content-type') || 'image/jpeg' });
+          const bmp = await createImageBitmap(blob);
+          try {
+            const maxSide = 896;
+            const scale = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+            const w = Math.max(1, Math.round(bmp.width * scale));
+            const h = Math.max(1, Math.round(bmp.height * scale));
+            const cv = new OffscreenCanvas(w, h);
+            const ctx = cv.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(bmp, 0, 0, w, h);
+              const jpegBlob = await cv.convertToBlob({ type: 'image/jpeg', quality: 0.82 });
+              out.push(this.bytesToBase64(new Uint8Array(await jpegBlob.arrayBuffer())));
+              continue;
+            }
+          } finally {
+            bmp.close();
+          }
+        }
+        out.push(this.bytesToBase64(rawBuf));
+      } catch {
+        // Skip unreadable slide
+      }
+    }
+    return out;
+  }
+
   /** Downloads the reel from Instagram's CDN for models that watch video natively. */
   private static async fetchVideoBase64(url?: string): Promise<string | null> {
-    if (!url || !/^https:\/\//.test(url)) return null;
+    if (!isAllowedMediaUrl(url)) return null;
     try {
-      const res = await fetch(url, { credentials: 'omit' });
+      const res = await fetch(url!, { credentials: 'omit', signal: AbortSignal.timeout(25_000) });
       if (!res.ok) return null;
       const declared = Number(res.headers.get('content-length') || 0);
       if (declared > MAX_INLINE_VIDEO_BYTES) return null;
@@ -514,7 +576,11 @@ Link: ${media.shortcode ? `https://www.instagram.com/reel/${media.shortcode}/` :
 
     const data = await res.json();
     const cand = data.candidates?.[0];
-    const text = (cand?.content?.parts || []).map((p: any) => p.text || '').join('').trim();
+    const text = (cand?.content?.parts || [])
+      .filter((p: any) => p.text && !p.thought)
+      .map((p: any) => p.text)
+      .join('')
+      .trim();
     const sources: AiSource[] = (cand?.groundingMetadata?.groundingChunks || [])
       .map((c: any) => ({ url: c.web?.uri, title: c.web?.title }))
       .filter((s: AiSource) => s.url);
