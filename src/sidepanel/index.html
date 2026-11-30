@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SocialMod</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="sp-shell">
+    <header class="sp-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="5"/>
+            <polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none"/>
+          </svg>
+        </div>
+        <h1 class="brand-title">SocialMod</h1>
+      </div>
+
+      <div class="header-actions">
+        <div class="context-chip" id="context-chip">
+          <span class="context-dot" id="context-dot"></span>
+          <span class="context-text" id="context-text"></span>
+        </div>
+        <button id="lang-toggle-btn" class="pill-toggle" type="button" data-i18n-aria="langSwitchAria">EN</button>
+      </div>
+    </header>
+
+    <div class="sp-body">
+      <nav class="sp-rail" id="sp-rail" role="tablist">
+        <button class="rail-btn" id="rail-btn-now" data-view="now" type="button" role="tab" aria-controls="view-now" data-i18n-aria="navNow" data-i18n-title="navNow">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none"/>
+          </svg>
+          <span class="rail-label" data-i18n="navNow"></span>
+        </button>
+
+        <button class="rail-btn" id="rail-btn-radar" data-view="radar" type="button" role="tab" aria-controls="view-radar" data-i18n-aria="navRadar" data-i18n-title="navRadar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" opacity=".45"/>
+            <circle cx="12" cy="12" r="5" opacity=".75"/>
+            <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/>
+            <path d="M12 12L18.3 5.7"/>
+          </svg>
+          <span class="rail-label" data-i18n="navRadar"></span>
+        </button>
+
+        <button class="rail-btn" id="rail-btn-stories" data-view="stories" type="button" role="tab" aria-controls="view-stories" data-i18n-aria="navStories" data-i18n-title="navStories">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/>
+            <circle cx="12" cy="12" r="3"/>
+          </svg>
+          <span class="rail-label" data-i18n="navStories"></span>
+        </button>
+
+        <button class="rail-btn" id="rail-btn-library" data-view="library" type="button" role="tab" aria-controls="view-library" data-i18n-aria="navLibrary" data-i18n-title="navLibrary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+          </svg>
+          <span class="rail-badge" id="rail-badge-library" hidden></span>
+          <span class="rail-label" data-i18n="navLibrary"></span>
+        </button>
+
+        <button class="rail-btn" id="rail-btn-create" data-view="create" type="button" role="tab" aria-controls="view-create" data-i18n-aria="navCreate" data-i18n-title="navCreate">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="4"/>
+            <path d="M12 8v8M8 12h8"/>
+          </svg>
+          <span class="rail-label" data-i18n="navCreate"></span>
+        </button>
+
+        <button class="rail-btn" id="rail-btn-ai" data-view="ai" type="button" role="tab" aria-controls="view-ai" data-i18n-aria="navAi" data-i18n-title="navAi">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3c.5 3.6 2.1 5.2 5.7 5.7-3.6.5-5.2 2.1-5.7 5.7-.5-3.6-2.1-5.2-5.7-5.7 3.6-.5 5.2-2.1 5.7-5.7z"/>
+            <path d="M18.5 14.5c.25 1.7 1 2.45 2.7 2.7-1.7.25-2.45 1-2.7 2.7-.25-1.7-1-2.45-2.7-2.7 1.7-.25 2.45-1 2.7-2.7z"/>
+          </svg>
+          <span class="rail-label" data-i18n="navAi"></span>
+        </button>
+
+        <button class="rail-btn" id="rail-btn-settings" data-view="settings" type="button" role="tab" aria-controls="view-settings" data-i18n-aria="navSettings" data-i18n-title="navSettings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="6" x2="20" y2="6"/>
+            <line x1="4" y1="12" x2="20" y2="12"/>
+            <line x1="4" y1="18" x2="20" y2="18"/>
+            <circle cx="9" cy="6" r="2" fill="var(--bg-base)"/>
+            <circle cx="15" cy="12" r="2" fill="var(--bg-base)"/>
+            <circle cx="10" cy="18" r="2" fill="var(--bg-base)"/>
+          </svg>
+          <span class="rail-label" data-i18n="navSettings"></span>
+        </button>
+      </nav>
+
+      <main class="sp-main" id="sp-main">
+        <!-- 1. Now -->
+        <section class="sp-view" id="view-now" role="tabpanel" aria-labelledby="rail-btn-now">
+          <div class="info-card">
+            <div class="info-head">
+              <span class="status-dot on"></span>
+              <span class="info-title" data-i18n="viewNowTitle"></span>
+            </div>
+            <p class="info-sub" data-i18n="viewNowDesc"></p>
+            <div class="btn-row">
+              <button type="button" class="action-btn" id="btn-now-settings" data-i18n="viewNowGoSettings"></button>
+              <button type="button" class="ghost-btn" id="btn-now-ai" data-i18n="viewNowGoAi"></button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Radar -->
+        <section class="sp-view" id="view-radar" role="tabpanel" aria-labelledby="rail-btn-radar">
+          <div class="info-card">
+            <div class="info-head">
+              <span class="status-dot"></span>
+              <span class="info-title" data-i18n="viewRadarTitle"></span>
+            </div>
+            <p class="info-sub" data-i18n="viewRadarDesc"></p>
+            <button type="button" class="ghost-btn" id="btn-radar-settings" data-i18n="viewRadarGoSettings"></button>
+          </div>
+        </section>
+
+        <!-- 3. Stories -->
+        <section class="sp-view" id="view-stories" role="tabpanel" aria-labelledby="rail-btn-stories">
+          <div class="info-card">
+            <div class="info-head">
+              <span class="status-dot"></span>
+              <span class="info-title" data-i18n="viewStoriesTitle"></span>
+            </div>
+            <p class="info-sub" data-i18n="viewStoriesDesc"></p>
+            <button type="button" class="ghost-btn" id="btn-stories-settings" data-i18n="viewStoriesGoSettings"></button>
+          </div>
+        </section>
+
+        <!-- 4. Library -->
+        <section class="sp-view" id="view-library" role="tabpanel" aria-labelledby="rail-btn-library">
+          <div class="subtab-bar" id="library-tablist" role="tablist">
+            <button type="button" class="subtab-btn active" role="tab" id="lib-tab-tools" data-lib-tab="tools" aria-controls="lib-pane-tools" data-i18n="subToolsVault"></button>
+            <button type="button" class="subtab-btn" role="tab" id="lib-tab-bank" data-lib-tab="bank" aria-controls="lib-pane-bank" data-i18n="subCommentBank"></button>
+            <button type="button" class="subtab-btn" role="tab" id="lib-tab-history" data-lib-tab="history" aria-controls="lib-pane-history" data-i18n="subHistory"></button>
+          </div>
+
+          <div class="stat-strip">
+            <div class="stat-pill">
+              <span class="stat-pill-num" id="lib-stat-tools">0</span>
+              <span class="stat-pill-lbl" data-i18n="statSavedTools"></span>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-pill-num" id="lib-stat-bank">0</span>
+              <span class="stat-pill-lbl" data-i18n="statTrainedComments"></span>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-pill-num" id="lib-stat-reports">0</span>
+              <span class="stat-pill-lbl" data-i18n="statScannedPosts"></span>
+            </div>
+          </div>
+
+          <div class="subpane active" id="lib-pane-tools" role="tabpanel" aria-labelledby="lib-tab-tools">
+            <div class="info-card muted">
+              <p class="info-sub" data-i18n="viewLibraryToolsEmpty"></p>
+            </div>
+          </div>
+
+          <div class="subpane" id="lib-pane-bank" role="tabpanel" aria-labelledby="lib-tab-bank">
+            <div class="info-card muted">
+              <p class="info-sub" data-i18n="viewLibraryBankEmpty"></p>
+            </div>
+          </div>
+
+          <div class="subpane" id="lib-pane-history" role="tabpanel" aria-labelledby="lib-tab-history">
+            <div class="info-card muted">
+              <p class="info-sub" data-i18n="viewLibraryHistoryEmpty"></p>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. Create -->
+        <section class="sp-view" id="view-create" role="tabpanel" aria-labelledby="rail-btn-create">
+          <div class="info-card">
+            <div class="info-head">
+              <span class="status-dot on"></span>
+              <span class="info-title" data-i18n="viewCreateTitle"></span>
+            </div>
+            <p class="info-sub" data-i18n="viewCreateDesc"></p>
+            <button id="btn-create-story" class="action-btn" type="button" data-i18n="btnPostStory"></button>
+            <div id="create-msg" class="feedback" role="status"></div>
+          </div>
+        </section>
+
+        <!-- 6. AI (Complete Section 3.4) -->
+        <section class="sp-view" id="view-ai" role="tabpanel" aria-labelledby="rail-btn-ai">
+          <p class="info-sub" data-i18n="aiIntro"></p>
+
+          <span class="field-label" data-i18n="lblAccounts"></span>
+
+          <!-- ChatGPT -->
+          <div class="info-card" id="acct-chatgpt">
+            <div class="info-head">
+              <span class="status-dot" id="cg-dot"></span>
+              <span class="info-title">ChatGPT</span>
+              <span class="acct-state" id="cg-state"></span>
+            </div>
+            <p class="info-sub" data-i18n="cgDesc"></p>
+            <p class="info-sub acct-detail" id="cg-detail" hidden></p>
+            <div class="btn-row">
+              <button id="btn-cg-login" class="action-btn" type="button" data-i18n="btnCgLogin"></button>
+              <button id="btn-cg-logout" class="ghost-btn" type="button" data-i18n="btnSignOut" hidden></button>
+            </div>
+            <a class="inline-link" id="cg-usage" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener" data-i18n="cgUsage" hidden></a>
+          </div>
+
+          <!-- OpenRouter -->
+          <div class="info-card" id="acct-openrouter">
+            <div class="info-head">
+              <span class="status-dot" id="or-dot"></span>
+              <span class="info-title">OpenRouter</span>
+              <span class="acct-state" id="or-status"></span>
+            </div>
+            <p class="info-sub" data-i18n="orDesc"></p>
+            <div class="btn-row">
+              <button id="btn-or-login" class="action-btn" type="button" data-i18n="btnOrLogin"></button>
+              <button id="btn-or-logout" class="ghost-btn" type="button" data-i18n="btnSignOut"></button>
+            </div>
+            <details class="disclosure">
+              <summary data-i18n="orUseKey"></summary>
+              <label class="field-label sr-only" for="key-openrouter" data-i18n="lblOrKey"></label>
+              <input type="password" id="key-openrouter" class="input-ctrl" autocomplete="off" placeholder="sk-or-...">
+            </details>
+          </div>
+
+          <!-- Google Gemini -->
+          <div class="info-card" id="acct-google">
+            <div class="info-head">
+              <span class="status-dot" id="gg-dot"></span>
+              <span class="info-title">Google Gemini</span>
+              <span class="acct-state" id="gg-state"></span>
+            </div>
+            <p class="info-sub" data-i18n="ggDesc"></p>
+            <p class="info-sub acct-detail" id="gg-account" hidden></p>
+            <div class="btn-row">
+              <button id="btn-gg-signin" class="action-btn" type="button" data-i18n="btnGgSignIn"></button>
+              <button id="btn-gg-connect" class="ghost-btn" type="button" data-i18n="btnGgConnect"></button>
+              <button id="btn-gg-disconnect" class="ghost-btn" type="button" data-i18n="btnSignOut" hidden></button>
+            </div>
+            <details class="gg-setup" id="gg-setup">
+              <summary data-i18n="ggSetupTitle"></summary>
+              <p class="info-sub" data-i18n="ggSetupDesc"></p>
+              <label class="field-label" for="gg-client-id" data-i18n="lblGgClientId"></label>
+              <input type="text" id="gg-client-id" class="input-ctrl ltr" dir="ltr" autocomplete="off" spellcheck="false" placeholder="123456-abc.apps.googleusercontent.com">
+              <label class="field-label" for="gg-redirect" data-i18n="lblGgRedirect"></label>
+              <input type="text" id="gg-redirect" class="input-ctrl ltr" dir="ltr" readonly>
+              <div class="btn-row">
+                <button id="btn-gg-save-client" class="ghost-btn" type="button" data-i18n="btnSaveClient"></button>
+              </div>
+            </details>
+            <ol class="steps" id="gg-steps" hidden>
+              <li data-i18n="ggStep1"></li>
+              <li data-i18n="ggStep2"></li>
+              <li data-i18n="ggStep3"></li>
+            </ol>
+            <div class="key-row" id="gg-key-row">
+              <label class="field-label sr-only" for="key-gemini" data-i18n="lblGeminiKey"></label>
+              <input type="password" id="key-gemini" class="input-ctrl" autocomplete="off" placeholder="AIza...">
+              <button id="btn-gg-paste" class="ghost-btn" type="button" data-i18n="btnPaste"></button>
+            </div>
+          </div>
+
+          <!-- Chrome On-device -->
+          <div class="info-card" id="acct-builtin">
+            <div class="info-head">
+              <span class="status-dot" id="bi-dot"></span>
+              <span class="info-title" data-i18n="biTitle"></span>
+              <span class="acct-state" id="bi-state"></span>
+            </div>
+            <p class="info-sub" data-i18n="biDesc"></p>
+            <div class="progress" id="bi-progress" hidden><div class="progress-fill" id="bi-progress-fill"></div></div>
+            <p class="info-sub acct-detail" id="bi-detail" hidden></p>
+            <button id="btn-bi-enable" class="action-btn" type="button" data-i18n="btnBiEnable" hidden></button>
+          </div>
+
+          <p class="hint block" data-i18n="policyNote"></p>
+
+          <div class="field">
+            <span class="field-label" id="lbl-provider" data-i18n="lblWhoAnswers"></span>
+            <div class="prov-grid" role="radiogroup" aria-labelledby="lbl-provider">
+              <button type="button" class="prov-chip prov-chip-wide" role="radio" data-prov-choice="auto">
+                <span class="prov-name" data-i18n="optAuto"></span>
+                <span class="prov-badge" data-i18n="optAutoBadge"></span>
+              </button>
+              <button type="button" class="prov-chip" role="radio" data-prov-choice="chatgpt"><span class="prov-name">ChatGPT</span></button>
+              <button type="button" class="prov-chip" role="radio" data-prov-choice="openrouter"><span class="prov-name">OpenRouter</span></button>
+              <button type="button" class="prov-chip" role="radio" data-prov-choice="gemini"><span class="prov-name">Gemini</span></button>
+              <button type="button" class="prov-chip" role="radio" data-prov-choice="builtin"><span class="prov-name" data-i18n="optOnDevice"></span></button>
+              <button type="button" class="prov-chip" role="radio" data-prov-choice="openai"><span class="prov-name">OpenAI</span></button>
+              <button type="button" class="prov-chip" role="radio" data-prov-choice="claude"><span class="prov-name">Claude</span></button>
+              <button type="button" class="prov-chip" role="radio" data-prov-choice="custom"><span class="prov-name" data-i18n="optCustom"></span></button>
+            </div>
+            <span class="hint" id="route-hint"></span>
+          </div>
+
+          <div class="field" id="model-field">
+            <label class="field-label" for="input-ai-model" data-i18n="lblModel"></label>
+            <input type="text" id="input-ai-model" class="input-ctrl ltr" dir="ltr" list="model-list" autocomplete="off" spellcheck="false">
+            <datalist id="model-list"></datalist>
+            <span class="hint" id="model-hint"></span>
+          </div>
+
+          <details class="disclosure" id="adv-ai">
+            <summary data-i18n="lblAdvanced"></summary>
+            <div class="adv-body">
+              <div class="field">
+                <label class="field-label" for="key-openai" data-i18n="lblOpenaiKey"></label>
+                <input type="password" id="key-openai" class="input-ctrl" autocomplete="off" placeholder="sk-...">
+              </div>
+              <div class="field">
+                <label class="field-label" for="key-claude" data-i18n="lblClaudeKey"></label>
+                <input type="password" id="key-claude" class="input-ctrl" autocomplete="off" placeholder="sk-ant-...">
+              </div>
+              <div class="field">
+                <label class="field-label" for="input-custom-base" data-i18n="lblCustomBase"></label>
+                <input type="url" id="input-custom-base" class="input-ctrl ltr" dir="ltr" autocomplete="off" placeholder="http://localhost:20128/v1">
+                <span class="hint" data-i18n="customHint"></span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="key-custom" data-i18n="lblCustomKey"></label>
+                <input type="password" id="key-custom" class="input-ctrl" autocomplete="off" placeholder="optional" data-i18n-placeholder="phOptional">
+              </div>
+              <p class="hint block" data-i18n="bridgeNote"></p>
+            </div>
+          </details>
+
+          <div class="card-group">
+            <div class="row">
+              <div class="row-text"><span class="row-title" data-i18n="tVideoVision"></span><span class="row-sub" data-i18n="dVideoVision"></span></div>
+              <label class="toggle"><input type="checkbox" data-ai="videoVision"><span class="track"></span></label>
+            </div>
+            <div class="row">
+              <div class="row-text"><span class="row-title" data-i18n="tWebSources"></span><span class="row-sub" data-i18n="dWebSources"></span></div>
+              <label class="toggle"><input type="checkbox" data-ai="webSources"><span class="track"></span></label>
+            </div>
+          </div>
+
+          <button id="btn-save-ai" class="action-btn" type="button" data-i18n="btnSaveAi"></button>
+          <div id="ai-status-msg" class="feedback" role="status"></div>
+        </section>
+
+        <!-- 7. Settings (Complete Sections 3.1, 3.2, 3.3, 3.5, 3.6, 3.7) -->
+        <section class="sp-view" id="view-settings" role="tabpanel" aria-labelledby="rail-btn-settings">
+          <div class="subtab-bar subtab-grid-6" id="settings-tablist" role="tablist">
+            <button type="button" class="subtab-btn active" role="tab" id="set-tab-player" data-set-tab="player" aria-controls="set-pane-player" data-i18n="subPlayer"></button>
+            <button type="button" class="subtab-btn" role="tab" id="set-tab-privacy" data-set-tab="privacy" aria-controls="set-pane-privacy" data-i18n="subPrivacy"></button>
+            <button type="button" class="subtab-btn" role="tab" id="set-tab-look" data-set-tab="look" aria-controls="set-pane-look" data-i18n="subLook"></button>
+            <button type="button" class="subtab-btn" role="tab" id="set-tab-filters" data-set-tab="filters" aria-controls="set-pane-filters" data-i18n="subFilters"></button>
+            <button type="button" class="subtab-btn" role="tab" id="set-tab-extras" data-set-tab="extras" aria-controls="set-pane-extras" data-i18n="subExtras"></button>
+            <button type="button" class="subtab-btn" role="tab" id="set-tab-status" data-set-tab="status" aria-controls="set-pane-status" data-i18n="subStatus"></button>
+          </div>
+
+          <!-- 3.1 Player -->
+          <div class="subpane active" id="set-pane-player" role="tabpanel" aria-labelledby="set-tab-player">
+            <div class="card-group">
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tScrubber"></span><span class="row-sub" data-i18n="dScrubber"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="reelsScrubber"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tVolume"></span><span class="row-sub" data-i18n="dVolume"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="volumePersistence"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tSpeed"></span><span class="row-sub" data-i18n="dSpeed"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="rememberSpeed"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tShortcuts"></span><span class="row-sub" data-i18n="dShortcuts"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="enableShortcuts"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tAutoAdvance"></span><span class="row-sub" data-i18n="dAutoAdvance"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="autoAdvance"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tDownload"></span><span class="row-sub" data-i18n="dDownload"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="enableDownload"><span class="track"></span></label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3.2 Privacy -->
+          <div class="subpane" id="set-pane-privacy" role="tabpanel" aria-labelledby="set-tab-privacy">
+            <div class="card-group">
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tGhostStory"></span><span class="row-sub" data-i18n="dGhostStory"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="ghostModeStory"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tGhostDm"></span><span class="row-sub" data-i18n="dGhostDm"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="ghostModeDM"><span class="track"></span></label>
+              </div>
+            </div>
+            <div class="card-group">
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tHiddenTags"></span><span class="row-sub" data-i18n="dHiddenTags"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="detectHiddenMentions"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tTimestamps"></span><span class="row-sub" data-i18n="dTimestamps"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="showExactTimestamps"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tAvatar"></span><span class="row-sub" data-i18n="dAvatar"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="showProfileFullRes"><span class="track"></span></label>
+              </div>
+            </div>
+            <div class="card-group">
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tBlockAds"></span><span class="row-sub" data-i18n="dBlockAds"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="blockAds"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tBlockSuggested"></span><span class="row-sub" data-i18n="dBlockSuggested"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="blockSuggestedPosts"><span class="track"></span></label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3.3 Look -->
+          <div class="subpane" id="set-pane-look" role="tabpanel" aria-labelledby="set-tab-look">
+            <div class="field">
+              <span class="field-label" data-i18n="lblTheme"></span>
+              <div class="swatch-grid" id="theme-grid">
+                <button type="button" class="swatch-card" data-theme="default"><span class="dot dot-default"></span><span data-i18n="thDefault"></span></button>
+                <button type="button" class="swatch-card" data-theme="amoled"><span class="dot dot-amoled"></span><span data-i18n="thAmoled"></span></button>
+                <button type="button" class="swatch-card" data-theme="tokyo_night"><span class="dot dot-tokyo"></span><span data-i18n="thTokyo"></span></button>
+                <button type="button" class="swatch-card" data-theme="cyberpunk"><span class="dot dot-midnight"></span><span data-i18n="thMidnight"></span></button>
+                <button type="button" class="swatch-card" data-theme="sunset"><span class="dot dot-dusk"></span><span data-i18n="thDusk"></span></button>
+                <button type="button" class="swatch-card" data-theme="sakura"><span class="dot dot-rose"></span><span data-i18n="thRose"></span></button>
+              </div>
+            </div>
+
+            <div class="field">
+              <span class="field-label" data-i18n="lblFocus"></span>
+              <div class="card-group">
+                <div class="row">
+                  <div class="row-text"><span class="row-title" data-i18n="tHideReels"></span><span class="row-sub" data-i18n="dHideReels"></span></div>
+                  <label class="toggle"><input type="checkbox" data-setting="hideReelsTab"><span class="track"></span></label>
+                </div>
+                <div class="row">
+                  <div class="row-text"><span class="row-title" data-i18n="tHideExplore"></span><span class="row-sub" data-i18n="dHideExplore"></span></div>
+                  <label class="toggle"><input type="checkbox" data-setting="hideExploreTab"><span class="track"></span></label>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="field-label" for="textarea-custom-css" data-i18n="lblCustomCss"></label>
+              <textarea id="textarea-custom-css" class="code-box" spellcheck="false" data-i18n-placeholder="phCustomCss"></textarea>
+            </div>
+            <button id="btn-apply-css" class="action-btn" type="button" data-i18n="btnApplyCss"></button>
+          </div>
+
+          <!-- 3.6 Filters -->
+          <div class="subpane" id="set-pane-filters" role="tabpanel" aria-labelledby="set-tab-filters">
+            <span class="field-label" data-i18n="lblMusicFilter"></span>
+            <div class="card-group">
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tMusicEnabled"></span><span class="row-sub" data-i18n="dMusicEnabled"></span></div>
+                <label class="toggle"><input type="checkbox" data-policy="music.enabled"><span class="track"></span></label>
+              </div>
+              <div class="row row-stack">
+                <span class="row-title" data-i18n="tMusicAction"></span>
+                <div class="seg seg-2x2" role="radiogroup" data-policy-choice="music.action">
+                  <button type="button" class="seg-opt" role="radio" data-value="clean" data-i18n="optClean"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="mute" data-i18n="optMute"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="skip" data-i18n="optSkip"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="hide" data-i18n="optHide"></button>
+                </div>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tMusicLicensed"></span><span class="row-sub" data-i18n="dMusicLicensed"></span></div>
+                <label class="toggle"><input type="checkbox" data-policy="music.licensed"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tMusicInVideo"></span><span class="row-sub" data-i18n="dMusicInVideo"></span></div>
+                <label class="toggle"><input type="checkbox" data-policy="music.inVideo"><span class="track"></span></label>
+              </div>
+              <div class="row row-stack">
+                <span class="row-title" data-i18n="tSensitivity"></span>
+                <div class="seg" role="radiogroup" data-policy-choice="music.sensitivity">
+                  <button type="button" class="seg-opt" role="radio" data-value="low" data-i18n="optLow"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="medium" data-i18n="optMedium"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="high" data-i18n="optHigh"></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="info-card" id="clean-card">
+              <div class="info-head">
+                <span class="status-dot" id="clean-dot"></span>
+                <span class="info-title" data-i18n="lblCleanAudio"></span>
+                <span class="acct-state" id="clean-state"></span>
+              </div>
+              <p class="info-sub" data-i18n="cleanDesc"></p>
+              <div class="progress" id="clean-progress" hidden><div class="progress-fill" id="clean-progress-fill"></div></div>
+              <p class="info-sub acct-detail" id="clean-detail" hidden></p>
+              <div class="btn-row">
+                <button id="btn-clean-download" class="action-btn" type="button" data-i18n="btnCleanDownload"></button>
+                <button id="btn-clean-delete" class="ghost-btn" type="button" data-i18n="btnCleanDelete" hidden></button>
+              </div>
+            </div>
+
+            <span class="field-label" data-i18n="lblShield"></span>
+            <div class="card-group">
+              <div class="row row-stack">
+                <span class="row-title" data-i18n="tShieldMode"></span>
+                <div class="seg" role="radiogroup" data-policy-choice="shield.mode">
+                  <button type="button" class="seg-opt" role="radio" data-value="off" data-i18n="optOff"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="blur_all" data-i18n="optBlurAll"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="blur_people" data-i18n="optSmartShield"></button>
+                </div>
+                <span class="row-sub" data-i18n="dShieldMode"></span>
+              </div>
+              <div class="row row-stack">
+                <span class="row-title" data-i18n="tShieldTarget"></span>
+                <div class="seg" role="radiogroup" data-policy-choice="shield.target">
+                  <button type="button" class="seg-opt" role="radio" data-value="women" data-i18n="optTargetWomen"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="men" data-i18n="optTargetMen"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="both" data-i18n="optTargetBoth"></button>
+                </div>
+              </div>
+              <div class="row row-stack">
+                <span class="row-title" data-i18n="tCoverStyle"></span>
+                <div class="seg seg-3x2" role="radiogroup" data-policy-choice="shield.coverStyle">
+                  <button type="button" class="seg-opt" role="radio" data-value="blur" data-i18n="optCoverBlur"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="mosaic" data-i18n="optCoverMosaic"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="grayscale" data-i18n="optCoverGray"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="black" data-i18n="optCoverBlack"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="white" data-i18n="optCoverWhite"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="color" data-i18n="optCoverColor"></button>
+                </div>
+                <div class="inline-field" id="cover-color-row">
+                  <label class="row-sub" for="shield-color" data-i18n="lblCoverColor"></label>
+                  <input type="color" id="shield-color" class="color-input">
+                </div>
+              </div>
+              <div class="row row-stack">
+                <div class="range-head">
+                  <label class="row-title" for="shield-strength" data-i18n="tStrength"></label>
+                  <span class="row-sub" id="shield-strength-val"></span>
+                </div>
+                <input type="range" id="shield-strength" class="range-input" min="1" max="10" step="1">
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tShieldImages"></span></div>
+                <label class="toggle"><input type="checkbox" data-policy="shield.images"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tShieldVideos"></span></div>
+                <label class="toggle"><input type="checkbox" data-policy="shield.videos"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tRegionOnly"></span><span class="row-sub" data-i18n="dRegionOnly"></span></div>
+                <label class="toggle"><input type="checkbox" data-policy="shield.regionOnly"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tPreBlur"></span><span class="row-sub" data-i18n="dPreBlur"></span></div>
+                <label class="toggle"><input type="checkbox" data-policy="shield.preBlur"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tReveal"></span><span class="row-sub" data-i18n="dReveal"></span></div>
+                <label class="toggle"><input type="checkbox" data-policy="shield.revealOnClick"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tStrict"></span><span class="row-sub" data-i18n="dStrict"></span></div>
+                <label class="toggle"><input type="checkbox" data-policy="shield.strict"><span class="track"></span></label>
+              </div>
+            </div>
+            <label class="field-label" for="list-shield-sites" data-i18n="lblShieldSites"></label>
+            <textarea id="list-shield-sites" class="code-box list-box ltr" dir="ltr" spellcheck="false" placeholder="youtube.com"></textarea>
+            <button id="btn-save-shield-sites" class="ghost-btn" type="button" data-i18n="btnSaveSites"></button>
+
+            <div class="info-card" id="shield-model-card">
+              <div class="info-head">
+                <span class="status-dot" id="shield-dot"></span>
+                <span class="info-title" data-i18n="tShieldModels"></span>
+                <span class="acct-state" id="shield-state"></span>
+              </div>
+              <p class="info-sub" data-i18n="dShieldModels"></p>
+              <div class="progress" id="shield-progress" hidden><div class="progress-fill" id="shield-progress-fill"></div></div>
+              <p class="info-sub acct-detail" id="shield-detail" hidden></p>
+              <div class="btn-row">
+                <button id="btn-shield-download" class="action-btn" type="button" data-i18n="btnShieldDownload"></button>
+                <button id="btn-shield-delete" class="ghost-btn" type="button" data-i18n="btnCleanDelete" hidden></button>
+              </div>
+            </div>
+            <p class="hint block" data-i18n="shieldNote"></p>
+
+            <span class="field-label" data-i18n="lblFeed"></span>
+            <div class="card-group">
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tFollowingOnly"></span><span class="row-sub" data-i18n="dFollowingOnly"></span></div>
+                <label class="toggle"><input type="checkbox" data-policy="feed.followingOnly"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tExploreFilter"></span><span class="row-sub" data-i18n="dExploreFilter"></span></div>
+                <label class="toggle"><input type="checkbox" data-policy="feed.exploreFilter"><span class="track"></span></label>
+              </div>
+              <div class="row row-stack">
+                <span class="row-title" data-i18n="tScope"></span>
+                <div class="seg" role="radiogroup" data-policy-choice="feed.scope">
+                  <button type="button" class="seg-opt" role="radio" data-value="blacklist" data-i18n="optBlacklist"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="whitelist" data-i18n="optWhitelist"></button>
+                </div>
+                <span class="row-sub" data-i18n="dScope"></span>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tOnlyFollowedReels"></span><span class="row-sub" data-i18n="dOnlyFollowedReels"></span></div>
+                <label class="toggle"><input type="checkbox" data-policy="feed.onlyFollowedReels"><span class="track"></span></label>
+              </div>
+              <div class="row row-stack">
+                <span class="row-title" data-i18n="tFeedAction"></span>
+                <div class="seg" role="radiogroup" data-policy-choice="feed.action">
+                  <button type="button" class="seg-opt" role="radio" data-value="hide" data-i18n="optHide"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="blur" data-i18n="optBlur"></button>
+                </div>
+              </div>
+            </div>
+
+            <span class="field-label" data-i18n="lblBlockedTopics"></span>
+            <div class="topic-grid" id="topics-blocked" role="group"></div>
+
+            <span class="field-label" data-i18n="lblAllowedTopics"></span>
+            <p class="hint block" data-i18n="dAllowedTopics"></p>
+            <div class="topic-grid" id="topics-allowed" role="group"></div>
+
+            <label class="field-label" for="list-keywords" data-i18n="lblBlockedKeywords"></label>
+            <textarea id="list-keywords" class="code-box list-box" dir="auto" spellcheck="false" data-policy-list="blockedKeywords"></textarea>
+            <label class="field-label" for="list-blocked-accounts" data-i18n="lblBlockedAccounts"></label>
+            <textarea id="list-blocked-accounts" class="code-box list-box" dir="auto" spellcheck="false" data-policy-list="blockedAccounts"></textarea>
+            <label class="field-label" for="list-trusted-accounts" data-i18n="lblTrustedAccounts"></label>
+            <textarea id="list-trusted-accounts" class="code-box list-box" dir="auto" spellcheck="false" data-policy-list="trustedAccounts"></textarea>
+            <p class="hint block" data-i18n="dLists"></p>
+
+            <button id="btn-save-lists" class="action-btn" type="button" data-i18n="btnSaveLists"></button>
+            <div id="filters-msg" class="feedback" role="status"></div>
+          </div>
+
+          <!-- 3.5 Extras -->
+          <div class="subpane" id="set-pane-extras" role="tabpanel" aria-labelledby="set-tab-extras">
+            <span class="field-label" data-i18n="lblRadar"></span>
+            <div class="card-group">
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tRadarEnabled"></span><span class="row-sub" data-i18n="dRadarEnabled"></span></div>
+                <label class="toggle"><input type="checkbox" data-radar="enabled"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tRadarAuto"></span><span class="row-sub" data-i18n="dRadarAuto"></span></div>
+                <label class="toggle"><input type="checkbox" data-radar="autoScan"><span class="track"></span></label>
+              </div>
+              <div class="row row-stack">
+                <span class="row-title" data-i18n="tRadarDwell"></span>
+                <div class="seg" role="radiogroup" data-radar-choice="dwellSeconds">
+                  <button type="button" class="seg-opt" role="radio" data-value="3" data-sec="3">3s</button>
+                  <button type="button" class="seg-opt" role="radio" data-value="4" data-sec="4">4s</button>
+                  <button type="button" class="seg-opt" role="radio" data-value="6" data-sec="6">6s</button>
+                  <button type="button" class="seg-opt" role="radio" data-value="8" data-sec="8">8s</button>
+                </div>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tRadarHover"></span><span class="row-sub" data-i18n="dRadarHover"></span></div>
+                <label class="toggle"><input type="checkbox" data-radar="manualButton"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tRadarHarvest"></span><span class="row-sub" data-i18n="dRadarHarvest"></span></div>
+                <label class="toggle"><input type="checkbox" data-radar="autoHarvestComments"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tRadarTrain"></span><span class="row-sub" data-i18n="dRadarTrain"></span></div>
+                <label class="toggle"><input type="checkbox" data-radar="useTrainedBank"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tRadarStoryDelay"></span><span class="row-sub" data-i18n="dRadarStoryDelay"></span></div>
+                <input id="radar-story-delay" class="input-ctrl number-compact" dir="ltr" type="number" min="0" max="60" step="0.5">
+              </div>
+              <div class="row row-stack">
+                <span class="row-title" data-i18n="tRadarCommentMode"></span>
+                <div class="seg" role="radiogroup" data-radar-choice="commentMode">
+                  <button type="button" class="seg-opt" role="radio" data-value="suggest" data-i18n="optCmSuggest"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="auto" data-i18n="optCmAuto"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="off" data-i18n="optCmOff"></button>
+                </div>
+                <span class="row-sub" data-i18n="dRadarCommentMode"></span>
+              </div>
+              <div class="row row-stack">
+                <span class="row-title" data-i18n="tRadarCommentStyle"></span>
+                <div class="seg seg-2x2" role="radiogroup" data-radar-choice="commentStyle">
+                  <button type="button" class="seg-opt" role="radio" data-value="auto" data-i18n="optCsAuto"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="info" data-i18n="optCsInfo"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="funny" data-i18n="optCsFunny"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="question" data-i18n="optCsQuestion"></button>
+                </div>
+              </div>
+              <div class="row row-action">
+                <div class="btn-row btn-row-wrap">
+                  <button id="btn-open-radar" class="action-btn" type="button" data-i18n="btnOpenRadar"></button>
+                  <button id="btn-open-bank" class="ghost-btn" type="button" data-i18n="btnOpenBank"></button>
+                  <button id="btn-open-stories" class="ghost-btn" type="button" data-i18n="btnOpenStories"></button>
+                </div>
+              </div>
+            </div>
+
+            <span class="field-label" data-i18n="lblExtras"></span>
+            <div class="card-group">
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tConfirmLike"></span><span class="row-sub" data-i18n="dConfirm"></span></div>
+                <label class="toggle"><input type="checkbox" data-extra="confirmLike"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tConfirmFollow"></span></div>
+                <label class="toggle"><input type="checkbox" data-extra="confirmFollow"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tConfirmCall"></span></div>
+                <label class="toggle"><input type="checkbox" data-extra="confirmCall"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tHoldSpeed"></span><span class="row-sub" data-i18n="dHoldSpeed"></span></div>
+                <label class="toggle"><input type="checkbox" data-extra="holdToSpeed"><span class="track"></span></label>
+              </div>
+              <div class="row row-stack">
+                <span class="row-title" data-i18n="tHoldRate"></span>
+                <div class="seg" role="radiogroup" data-extra-choice="holdSpeedRate">
+                  <button type="button" class="seg-opt" role="radio" data-value="1.5">1.5x</button>
+                  <button type="button" class="seg-opt" role="radio" data-value="2">2x</button>
+                  <button type="button" class="seg-opt" role="radio" data-value="3">3x</button>
+                </div>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tInlineInsights"></span><span class="row-sub" data-i18n="dInlineInsights"></span></div>
+                <label class="toggle"><input type="checkbox" data-extra="inlineInsights"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tStoryExpiry"></span><span class="row-sub" data-i18n="dStoryExpiry"></span></div>
+                <label class="toggle"><input type="checkbox" data-extra="storyExpiryBadge"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tProfileTools"></span><span class="row-sub" data-i18n="dProfileTools"></span></div>
+                <label class="toggle"><input type="checkbox" data-extra="profileTools"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tCommentTools"></span><span class="row-sub" data-i18n="dCommentTools"></span></div>
+                <label class="toggle"><input type="checkbox" data-extra="commentTools"><span class="track"></span></label>
+              </div>
+            </div>
+
+            <span class="field-label" data-i18n="lblExtrasDm"></span>
+            <div class="card-group">
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tDmVoice"></span></div>
+                <label class="toggle"><input type="checkbox" data-extra="dmVoiceDownload"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tDmNicknames"></span><span class="row-sub" data-i18n="dDmLocal"></span></div>
+                <label class="toggle"><input type="checkbox" data-extra="dmNicknames"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tDmBackground"></span><span class="row-sub" data-i18n="dDmLocal"></span></div>
+                <label class="toggle"><input type="checkbox" data-extra="dmBackground"><span class="track"></span></label>
+              </div>
+            </div>
+
+            <span class="field-label" data-i18n="lblExtrasFocus"></span>
+            <div class="card-group">
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tReelsLock"></span><span class="row-sub" data-i18n="dReelsLock"></span></div>
+                <label class="toggle"><input type="checkbox" data-extra-path="reelsLock.enabled"><span class="track"></span></label>
+              </div>
+              <div class="row row-stack">
+                <label class="row-title" for="reels-code" data-i18n="lblReelsCode"></label>
+                <div class="key-row">
+                  <input type="password" id="reels-code" class="input-ctrl" autocomplete="new-password" inputmode="numeric" maxlength="32">
+                  <button id="btn-reels-code" class="ghost-btn" type="button" data-i18n="btnSaveCode"></button>
+                </div>
+                <span class="row-sub" id="reels-code-state"></span>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tQuietHours"></span><span class="row-sub" data-i18n="dQuietHours"></span></div>
+                <label class="toggle"><input type="checkbox" data-extra-path="quietHours.enabled"><span class="track"></span></label>
+              </div>
+              <div class="row row-stack">
+                <div class="time-row">
+                  <label class="row-sub" for="qh-from" data-i18n="lblFrom"></label>
+                  <input type="time" id="qh-from" class="input-ctrl time-input">
+                  <label class="row-sub" for="qh-to" data-i18n="lblTo"></label>
+                  <input type="time" id="qh-to" class="input-ctrl time-input">
+                </div>
+                <div class="seg" role="radiogroup" data-extra-choice="quietHours.mode">
+                  <button type="button" class="seg-opt" role="radio" data-value="block_reels" data-i18n="optQuietReels"></button>
+                  <button type="button" class="seg-opt" role="radio" data-value="block_all" data-i18n="optQuietAll"></button>
+                </div>
+              </div>
+            </div>
+
+            <span class="field-label" data-i18n="lblStory"></span>
+            <div class="card-group">
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tStoryUploader"></span><span class="row-sub" data-i18n="dStoryUploader"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="storyUploader"><span class="track"></span></label>
+              </div>
+              <div class="row row-action">
+                <button id="btn-post-story" class="action-btn" type="button" data-i18n="btnPostStory"></button>
+              </div>
+            </div>
+
+            <span class="field-label" data-i18n="lblAgents"></span>
+            <div class="card-group">
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tMcp"></span><span class="row-sub" data-i18n="dMcp"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="mcpBridge"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tMcpCode"></span><span class="row-sub" data-i18n="dMcpCode"></span></div>
+              </div>
+              <div class="row"><input id="mcp-token" class="input-ctrl ltr" dir="ltr" type="password" autocomplete="off" spellcheck="false" placeholder="••••••••"></div>
+              <div class="row"><div class="row-text"><span class="row-sub" id="mcp-status"></span></div></div>
+            </div>
+            <div id="tools-msg" class="feedback" role="status"></div>
+
+            <span class="field-label" data-i18n="lblGeneral"></span>
+            <div class="card-group">
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tImageDl"></span><span class="row-sub" data-i18n="dImageDl"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="imageDownload"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title" data-i18n="tLauncher"></span><span class="row-sub" data-i18n="dLauncher"></span></div>
+                <label class="toggle"><input type="checkbox" data-setting="floatingLauncher"><span class="track"></span></label>
+              </div>
+            </div>
+
+            <span class="field-label" data-i18n="lblOtherSites"></span>
+            <p class="hint block" data-i18n="otherSitesNote"></p>
+            <div class="card-group">
+              <div class="row">
+                <div class="row-text"><span class="row-title">X (Twitter)</span></div>
+                <label class="toggle"><input type="checkbox" data-platform="twitter"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title">Facebook</span></div>
+                <label class="toggle"><input type="checkbox" data-platform="facebook"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title">YouTube</span><span class="row-sub" data-i18n="dYoutube"></span></div>
+                <label class="toggle"><input type="checkbox" data-platform="youtube"><span class="track"></span></label>
+              </div>
+              <div class="row">
+                <div class="row-text"><span class="row-title">TikTok</span></div>
+                <label class="toggle"><input type="checkbox" data-platform="tiktok"><span class="track"></span></label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3.7 Status & backup -->
+          <div class="subpane" id="set-pane-status" role="tabpanel" aria-labelledby="set-tab-status">
+            <span class="field-label" data-i18n="lblDiag"></span>
+            <div id="diag-empty" class="info-card muted" hidden>
+              <p class="info-sub" data-i18n="diagEmpty"></p>
+            </div>
+            <div id="diag-card" class="card-group">
+              <div class="row stat"><span class="row-title" data-i18n="diagPlatform"></span><span class="stat-val" id="diag-platform">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagInterceptor"></span><span class="stat-val" id="diag-interceptorAlive">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagMedia"></span><span class="stat-val" id="diag-mediaCaptured">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagStory"></span><span class="stat-val" id="diag-storySeenBlocked">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagDm"></span><span class="stat-val" id="diag-dmSeenBlocked">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagAds"></span><span class="stat-val" id="diag-adsHidden">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagSuggested"></span><span class="stat-val" id="diag-suggestedHidden">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagAdvance"></span><span class="stat-val" id="diag-autoAdvanced">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagVideos"></span><span class="stat-val" id="diag-videosTracked">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagMusic"></span><span class="stat-val" id="diag-musicFiltered">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagShield"></span><span class="stat-val" id="diag-imagesShielded">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagPolicy"></span><span class="stat-val" id="diag-policyHidden">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagRadar"></span><span class="stat-val" id="diag-radarScanned">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagComments"></span><span class="stat-val" id="diag-commentsPosted">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagHarvested"></span><span class="stat-val" id="diag-commentsHarvested">-</span></div>
+              <div class="row stat"><span class="row-title" data-i18n="diagStories"></span><span class="stat-val" id="diag-storiesViewed">-</span></div>
+              <div class="row stat stat-col"><span class="row-title" data-i18n="diagError"></span><span class="stat-val err" id="diag-lastError" dir="auto">-</span></div>
+            </div>
+
+            <span class="field-label" data-i18n="lblBackup"></span>
+            <div class="btn-row">
+              <button id="btn-export" class="ghost-btn" type="button" data-i18n="btnExport"></button>
+              <button id="btn-import" class="ghost-btn" type="button" data-i18n="btnImport"></button>
+            </div>
+            <input type="file" id="file-import" accept="application/json,.json" hidden>
+            <div id="backup-msg" class="feedback" role="status"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="main.js"></script>
+</body>
+</html>

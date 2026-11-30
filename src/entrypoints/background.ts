@@ -27,6 +27,11 @@ startMcpBridge();
 // Top level so the ChatGPT sign-in redirect wakes the worker
 registerChatGptAuth();
 
+function configureSidePanel(): void {
+  chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true }).catch(() => {});
+}
+configureSidePanel();
+
 /**
  * Background Service Worker (Manifest V3)
  */
@@ -37,6 +42,7 @@ const RULE_GHOST_DM_ITEM = 1003;
 const RULE_STORY_UA = 2001;
 
 chrome.runtime.onInstalled.addListener(async (details) => {
+  configureSidePanel();
   if (details.reason === 'install') {
     await chrome.storage.sync.set(DEFAULT_SETTINGS);
   }
@@ -45,6 +51,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 });
 
 chrome.runtime.onStartup.addListener(() => {
+  configureSidePanel();
   migrateApiKeysToLocal();
   updateDeclarativeRules();
 });
@@ -141,7 +148,31 @@ async function updateDeclarativeRules(): Promise<void> {
   });
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.action === 'OPEN_SIDE_PANEL') {
+    const tabId = sender.tab?.id;
+    if (typeof tabId !== 'number') {
+      sendResponse({ ok: false, error: 'no tab id' });
+      return false;
+    }
+    const view = typeof message.view === 'string' ? message.view : undefined;
+    const subTab = typeof message.subTab === 'string' ? message.subTab : undefined;
+    chrome.sidePanel
+      .open({ tabId })
+      .then(async () => {
+        if (view) {
+          const patch: Record<string, string> = { sidepanelView: view };
+          if (view === 'library' && subTab) patch.sidepanelLibraryTab = subTab;
+          if (view === 'settings' && subTab) patch.sidepanelSettingsTab = subTab;
+          await chrome.storage.local.set(patch);
+          chrome.runtime.sendMessage({ action: 'SIDE_PANEL_SHOW', view, subTab }).catch(() => {});
+        }
+        sendResponse({ ok: true });
+      })
+      .catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
+    return true;
+  }
+
   // Temporarily lift RULE_GHOST_STORY only while user explicitly runs Commenters Story Viewer
   if (message?.action === 'STORY_SEEN_BYPASS') {
     storySeenBypassActive = Boolean(message.active);

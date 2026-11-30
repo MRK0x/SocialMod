@@ -1,5 +1,5 @@
-import { ExtractedMediaData } from '../types';
-import { IgCommentItem } from '../core/ig/web';
+import type { ExtractedMediaData } from '../types';
+import type { IgCommentItem } from '../core/ig/web';
 
 export interface NicheDefinition {
   id: string;
