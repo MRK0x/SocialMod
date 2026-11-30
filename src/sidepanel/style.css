@@ -203,6 +203,7 @@ body {
   padding-inline: 4px;
   background: var(--bg-base);
   border-inline-end: 1px solid var(--border-subtle);
+  overflow-x: hidden;
   overflow-y: auto;
 }
 
