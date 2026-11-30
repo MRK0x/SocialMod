@@ -19,6 +19,8 @@ export class Diagnostics {
     policyHidden: 0,
     radarScanned: 0,
     commentsPosted: 0,
+    commentsHarvested: 0,
+    storiesViewed: 0,
     lastError: '',
   };
 

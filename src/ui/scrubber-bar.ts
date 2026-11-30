@@ -52,6 +52,7 @@ export class PlayerHud {
   private tagsBtn!: HTMLButtonElement;
   private tagsCountEl!: HTMLElement;
   private radarBtn!: HTMLButtonElement;
+  private storiesBtn!: HTMLButtonElement;
   private aiBtn!: HTMLButtonElement;
 
   private tagsPopover!: HTMLElement;
@@ -146,7 +147,9 @@ export class PlayerHud {
     }
 
     this.dlBtn.style.display = settings.enableDownload && Platform.current().download ? 'inline-flex' : 'none';
-    this.radarBtn.style.display = Platform.isInstagram() && settings.radar.enabled ? 'inline-flex' : 'none';
+    const showRadar = Platform.isInstagram() && settings.radar.enabled ? 'inline-flex' : 'none';
+    this.radarBtn.style.display = showRadar;
+    this.storiesBtn.style.display = showRadar;
 
     if (this.popoverOpen) {
       this.renderPopoverContent();
@@ -546,6 +549,7 @@ export class PlayerHud {
           ${Icons.tag}<span class="tags-count">0</span>
         </button>
         <button class="icon-btn btn-radar" style="display:none" title="AI Post Radar">${Icons.radar}</button>
+        <button class="icon-btn btn-stories" style="display:none" title="Watch Commenters' Stories">${Icons.eye}</button>
         <button class="icon-btn btn-ai" title="AI Insights">${Icons.sparkles}</button>
       </div>
 
@@ -573,6 +577,7 @@ export class PlayerHud {
     this.tagsBtn = this.shadow.querySelector('.btn-tags')!;
     this.tagsCountEl = this.shadow.querySelector('.tags-count')!;
     this.radarBtn = this.shadow.querySelector('.btn-radar')!;
+    this.storiesBtn = this.shadow.querySelector('.btn-stories')!;
     this.aiBtn = this.shadow.querySelector('.btn-ai')!;
     this.tagsPopover = this.shadow.querySelector('.tags-popover')!;
   }
@@ -796,6 +801,13 @@ export class PlayerHud {
       const media = MediaRegistry.resolveForVideo(this.activeVideo);
       const cardEl = MediaRegistry.findCardRoot(this.activeVideo);
       RadarPanel.scanAndOpen(media, cardEl);
+    });
+
+    // Instant Commenters' Story Viewer (no AI scan required)
+    this.storiesBtn.addEventListener('click', () => {
+      if (!this.activeVideo) return;
+      const media = MediaRegistry.resolveForVideo(this.activeVideo);
+      RadarPanel.watchStoriesForMedia(media);
     });
 
     // AI Drawer

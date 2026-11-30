@@ -15,6 +15,7 @@ import {
   RadarToolItem,
   RadarToolKind,
 } from './types';
+import { CommentBank } from './comment-bank';
 
 export interface AnalyzePostOptions {
   /** Pre-sampled JPEG base64 frames (no data: prefix) for videos */
@@ -25,6 +26,10 @@ export interface AnalyzePostOptions {
   crowdComments?: string[];
   /** Video duration in seconds if known */
   durationSec?: number;
+  /** Fast pre-classified niche id before AI confirms */
+  guessedNicheId?: string;
+  /** Few-shot real comments pulled from CommentBank for the niche */
+  trainedSamples?: string[];
 }
 
 const VALID_KINDS = new Set<RadarToolKind>([
@@ -178,6 +183,9 @@ export class RadarAnalyzer {
       }
     }
 
+    const trainedSamples = (opts.trainedSamples || []).slice(0, 14);
+    const guessedNicheId = opts.guessedNicheId || 'general';
+
     const prompt = this.buildRadarPrompt(media, lang, {
       metrics,
       transcript,
@@ -185,6 +193,8 @@ export class RadarAnalyzer {
       durationSec: opts.durationSec,
       visualAttached: useVision && Boolean(isVideo ? media.videoUrl || opts.frames?.length : imageUrls.length),
       slideCount: imageUrls.length,
+      guessedNicheId,
+      trainedSamples,
     });
 
     const request: AiRequest = {
@@ -208,7 +218,8 @@ export class RadarAnalyzer {
       ? `https://www.instagram.com/${kindPath}/${media.shortcode}/`
       : location.href;
 
-    const parsed = this.parseRadarJson(aiResult.text, aiResult.sources || [], lang, media);
+    const parsed = this.parseRadarJson(aiResult.text, aiResult.sources || [], lang, media, guessedNicheId);
+    const nicheDef = CommentBank.getNiche(parsed.nicheId);
 
     return {
       key,
@@ -228,19 +239,36 @@ export class RadarAnalyzer {
       tools: parsed.tools,
       viral: parsed.viral,
       metrics,
+      nicheId: nicheDef.id,
+      nicheLabel: lang === 'ar' ? nicheDef.labelAr : nicheDef.labelEn,
+      trainedExamplesUsed: trainedSamples.length,
       comments: parsed.comments,
       sources: aiResult.sources || [],
     };
   }
 
-  /** Fast single-purpose regeneration when the user asks for fresh comment ideas. */
+  /** Fast single-purpose regeneration when the user asks for fresh comment ideas (or niche changes). */
   public static async regenerateComments(
     report: RadarReport,
     focusStyle: RadarCommentStyle,
-    lang: Language
-  ): Promise<RadarCommentsPack> {
-    const aiCfg = SettingsManager.get().ai;
+    lang: Language,
+    nicheOverride?: string
+  ): Promise<{ comments: RadarCommentsPack; trainedExamplesUsed: number }> {
+    const settings = SettingsManager.get();
+    const aiCfg = settings.ai;
     const isAr = lang === 'ar';
+    const nicheId = CommentBank.normalizeNicheId(nicheOverride || report.nicheId || 'general');
+    const nicheDef = CommentBank.getNiche(nicheId);
+
+    const postHasArabic = /[\u0600-\u06FF]/.test(`${report.captionSnippet} ${report.headline}`);
+    const trained =
+      settings.radar.useTrainedBank !== false
+        ? CommentBank.getTrainingSamples(nicheId, 12, postHasArabic ? 'ar' : undefined)
+        : [];
+    const trainedBlock = trained.length
+      ? `\n=== TRAINED STYLE MEMORY FOR "${nicheDef.labelEn}" / "${nicheDef.labelAr}" (${trained.length} real top crowd comments) ===\nStudy their exact humor rhythm, slang, dialect, tone, and brevity — then invent a BRAND-NEW comment tailored to THIS specific post (never copy verbatim):\n- ${trained.map((t) => t.text).join('\n- ')}\n=== END TRAINED STYLE MEMORY ===\n`
+      : '';
+
     const styleNote =
       focusStyle === 'funny'
         ? 'Focus extra creativity on `funny` (authentic witty Iraqi/Arabic internet humor if post is Arabic, or sharp native wit if English).'
@@ -252,13 +280,15 @@ export class RadarAnalyzer {
 
     const prompt = `Generate a fresh set of ultra-natural, human-sounding Instagram comments for this post.
 Post owner: @${report.ownerUsername}
+Detected niche/category: ${nicheDef.id} (${nicheDef.labelEn} / ${nicheDef.labelAr})
 Post headline: ${report.headline}
 Visual & content summary: ${report.visualSummary}
 Caption snippet: """${report.captionSnippet}"""
 Tools/topics: ${report.tools.map((t) => t.name).join(', ') || report.viral.topicTag}
-
+${trainedBlock}
 Rules:
 - Match the post's primary language (if Arabic -> natural human Arabic; for "funny" use authentic light Iraqi/Gulf/White-Arabic wit "تحشيش ذكي خفيف غير مبتذل"; if the post is English -> write in native internet English).
+- If TRAINED STYLE MEMORY is provided above, channel the EXACT community vibe, slang, and punchiness of those real comments while staying 100% specific to this post.
 - Keep EVERY comment concise (4 to 16 words). No hashtags, no quotation marks, no robotic AI filler ("منشور رائع", "شكراً", "Great post!", "Amazing!").
 - Reference a concrete detail from the post so it unmistakably reads like a sharp human who watched/looked closely.
 - ${styleNote}
@@ -283,7 +313,10 @@ Rules:
     if (!res?.ok) throw new Error(res?.error || 'Failed to regenerate comments');
     const aiResult = res.result as RoutedAiResult;
     const obj = this.extractJsonObject(aiResult.text);
-    return this.normalizeComments(obj || {}, report.comments);
+    return {
+      comments: this.normalizeComments(obj || {}, report.comments),
+      trainedExamplesUsed: trained.length,
+    };
   }
 
   private static buildRadarPrompt(
@@ -296,6 +329,8 @@ Rules:
       durationSec?: number;
       visualAttached: boolean;
       slideCount: number;
+      guessedNicheId: string;
+      trainedSamples: string[];
     }
   ): string {
     const isAr = lang === 'ar';
@@ -321,6 +356,13 @@ Rules:
     const crowd = extra.crowdComments.length
       ? `\nExisting viewer comments (do NOT copy these; use them to read the room):\n- ${extra.crowdComments.join('\n- ')}`
       : '';
+    const nicheCatalog = CommentBank.getNiches()
+      .map((n) => `${n.id} (${n.labelEn} / ${n.labelAr})`)
+      .join(', ');
+    const guessedNiche = CommentBank.getNiche(extra.guessedNicheId);
+    const trainedBlock = extra.trainedSamples.length
+      ? `\n=== TRAINED STYLE MEMORY (${guessedNiche.labelEn} / ${guessedNiche.labelAr} — ${extra.trainedSamples.length} real top comments) ===\nAbsorb the exact slang, humor rhythm, tone, and brevity of these real community comments when writing \`comments\`, then craft BRAND-NEW comments specific to THIS post (never copy-paste verbatim):\n- ${extra.trainedSamples.join('\n- ')}\n=== END TRAINED STYLE MEMORY ===`
+      : '';
 
     const mediaDesc =
       media.mediaType === 'carousel'
@@ -345,19 +387,21 @@ Engagement: ${metricsLine}
 Caption:
 """
 ${safeCaption}
-"""${safeTranscript ? `\nSpoken Transcript:\n"""\n${safeTranscript}\n"""` : ''}${crowd}
+"""${safeTranscript ? `\nSpoken Transcript:\n"""\n${safeTranscript}\n"""` : ''}${crowd}${trainedBlock}
 === END POST TELEMETRY ===
 
 INSTRUCTIONS:
 1. Write all analysis fields (\`headline\`, \`visualSummary\`, \`keyTakeaways\`, \`tools[].summary\`, \`viral.*\`) in **${uiLang}**. Keep technical tool/model/repo names in their original Latin spelling (e.g., "Cursor", "ComfyUI", "v0.dev").
-2. **Tool & Resource Radar (\`tools\`)**: Extract EVERY software tool, AI model, website, GitHub repo, mobile/desktop app, browser extension, prompt technique, hardware product, or named trend shown on screen (even briefly in a browser tab/terminal/watermark!), spoken, or mentioned in the caption.
+2. **Niche / Context Classification (\`nicheId\`)**: Pick the SINGLE best matching \`nicheId\` from this exact catalog based on what is actually in the video/photo/caption: [${nicheCatalog}]. For example: funny skits/memes/pranks -> \`comedy\`, football/soccer clips -> \`football\`, AI/coding/apps -> \`tech\`.
+3. **Tool & Resource Radar (\`tools\`)**: Extract EVERY software tool, AI model, website, GitHub repo, mobile/desktop app, browser extension, prompt technique, hardware product, or named trend shown on screen (even briefly in a browser tab/terminal/watermark!), spoken, or mentioned in the caption.
    - Include a real \`url\` ONLY if visible on screen, in the caption, or verified via web search. Never guess or invent URLs. Always include a crisp \`searchQuery\` so the user can find it immediately. If zero tools/products/trends exist, return \`[]\`.
-3. **Algorithm & Virality Breakdown (\`viral\`)**:
+4. **Algorithm & Virality Breakdown (\`viral\`)**:
    - Score \`viralScore\` (0–100) using velocity/engagement ratios and content structure; set \`isTrending: true\` if velocity/engagement is strong or it rides a recognizable trend/audio/format.
    - Explain \`hook\` (what happens visually/verbally in the first 1–3s or first slide that stops the scroll), \`whyItWorked\` (2–4 sharp algorithm/psychology drivers: retention loop, curiosity gap, save-worthy utility, share trigger, comment-bait, audio trend), and \`formula\` (1-sentence repeatable blueprint).
-4. **Smart Human Comments (\`comments\`)**:
+5. **Smart Human Comments (\`comments\`)**:
    - Set \`skipAuto: true\` (with \`skipReason\`) if this post is a Sponsored Ad, mourning/death/funeral, tragedy/war/disaster, medical crisis, religious grief, or sensitive controversy where automated commenting is inappropriate.
    - Write comments in the **SAME language as the post itself** (if the post/speech/caption is Arabic -> write in natural human Arabic; if English -> sharp native internet English; if silent/no-caption -> use ${uiLang}).
+   - If TRAINED STYLE MEMORY is present above, mirror its authentic slang, joke pacing, and community flavor while staying 100% tailored to THIS post.
    - Each comment MUST be **short (4 to 16 words)**, specific to an actual visual/spoken detail in THIS post, with ZERO hashtags, ZERO surrounding quotes, and ZERO AI clichés (NEVER write "منشور رائع", "محتوى جميل", "شكراً لك", "عاشت ايدك على المنشور", "Great post!", "So true!", "Love this!").
    - \`info\`: A genuinely smart micro-insight, hidden detail, extra tip, or sharp observation that adds value.
    - \`funny\`: Witty, effortless humor ("تحشيش ذكي وخفيف"). When in Arabic, use natural Iraqi / White-Arabic internet wit that sounds like a sharp friend commenting — clever observation, never offensive or cringe.
@@ -366,6 +410,7 @@ INSTRUCTIONS:
 
 Respond with ONLY a single valid JSON object (no markdown prose outside JSON):
 {
+  "nicheId": "comedy | football | sports | tech | gaming | cars | food | cinema | education | motivation | fashion | general",
   "headline": "Short punchy 1-line summary of the post",
   "visualSummary": "Clear description of what is inside the photo/carousel/video and any text on screen",
   "keyTakeaways": ["Point 1", "Point 2"],
@@ -446,8 +491,11 @@ Respond with ONLY a single valid JSON object (no markdown prose outside JSON):
     rawText: string,
     sources: AiSource[],
     lang: Language,
-    media: ExtractedMediaData
-  ): Pick<RadarReport, 'headline' | 'visualSummary' | 'keyTakeaways' | 'tools' | 'viral' | 'comments'> {
+    media: ExtractedMediaData,
+    fallbackNicheId = 'general'
+  ): Pick<RadarReport, 'headline' | 'visualSummary' | 'keyTakeaways' | 'tools' | 'viral' | 'comments'> & {
+    nicheId: string;
+  } {
     const isAr = lang === 'ar';
     const obj = this.extractJsonObject(rawText);
 
@@ -456,6 +504,7 @@ Respond with ONLY a single valid JSON object (no markdown prose outside JSON):
       const plain = String(rawText || '').trim();
       const firstLine = plain.split(/\r?\n/).find((l) => l.trim().length > 4) || (isAr ? 'تحليل المنشور' : 'Post Analysis');
       return {
+        nicheId: CommentBank.normalizeNicheId(fallbackNicheId),
         headline: firstLine.replace(/^[#*\-\s]+/, '').slice(0, 120),
         visualSummary: plain.slice(0, 600) || (isAr ? 'تعذر قراءة تفاصيل إضافية.' : 'No visual details extracted.'),
         keyTakeaways: [],
@@ -479,6 +528,10 @@ Respond with ONLY a single valid JSON object (no markdown prose outside JSON):
         },
       };
     }
+
+    const rawNiche = String(obj.nicheId || obj.niche || obj.viral?.topicTag || '').trim();
+    const aiNiche = rawNiche ? CommentBank.normalizeNicheId(rawNiche) : 'general';
+    const nicheId = aiNiche !== 'general' ? aiNiche : CommentBank.normalizeNicheId(fallbackNicheId);
 
     const headline = String(obj.headline || (isAr ? 'تحليل المنشور' : 'Post Analysis')).trim().slice(0, 150);
     const visualSummary = String(obj.visualSummary || '').trim().slice(0, 900);
@@ -530,7 +583,7 @@ Respond with ONLY a single valid JSON object (no markdown prose outside JSON):
 
     const comments = this.normalizeComments(obj.comments || {}, undefined, Boolean(media.isSponsored));
 
-    return { headline, visualSummary, keyTakeaways, tools, viral, comments };
+    return { nicheId, headline, visualSummary, keyTakeaways, tools, viral, comments };
   }
 
   private static normalizeComments(

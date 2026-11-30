@@ -170,6 +170,18 @@ export interface RadarSettings {
   maxPerDay: number;
   /** Minimum cooldown seconds between auto-comments */
   cooldownSeconds: number;
+  /** Automatically harvest top comments from scanned posts into the niche Training Bank */
+  autoHarvestComments: boolean;
+  /** Inject trained niche comments as few-shot style memory for AI comments */
+  useTrainedBank: boolean;
+  /** Default max commenters to scan for stories per post (0 = unlimited) */
+  storyMaxUsersPerPost: number;
+  /** Rolling hourly story-slide view cap (0 = unlimited) */
+  storyMaxPerHour: number;
+  /** Rolling 24h story-slide view cap (0 = unlimited) */
+  storyMaxPerDay: number;
+  /** User-chosen delay in seconds between each story view (0..60) */
+  storyDelaySeconds: number;
 }
 
 export interface UserSettings {
@@ -252,7 +264,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   },
   radar: {
     enabled: true,
-    autoScan: true,
+    autoScan: false,
     dwellSeconds: 4,
     manualButton: true,
     commentMode: 'suggest',
@@ -260,6 +272,12 @@ export const DEFAULT_SETTINGS: UserSettings = {
     maxPerHour: 6,
     maxPerDay: 20,
     cooldownSeconds: 90,
+    autoHarvestComments: true,
+    useTrainedBank: true,
+    storyMaxUsersPerPost: 0,
+    storyMaxPerHour: 0,
+    storyMaxPerDay: 0,
+    storyDelaySeconds: 2,
   },
   policy: {
     music: { enabled: false, action: 'mute', licensed: true, inVideo: false, sensitivity: 'medium' },
@@ -316,6 +334,8 @@ export interface DiagnosticsSnapshot {
   policyHidden: number;
   radarScanned: number;
   commentsPosted: number;
+  commentsHarvested: number;
+  storiesViewed: number;
   lastError: string;
 }
 
@@ -417,7 +437,7 @@ export interface AiResult {
 export type TabMessage =
   | { action: 'GET_DIAGNOSTICS' } // -> DiagnosticsSnapshot & { platform: PlatformId }
   | { action: 'OPEN_STORY_COMPOSER' } // -> { ok: boolean; error?: string }
-  | { action: 'OPEN_RADAR_PANEL'; tab?: 'live' | 'tools' | 'history' } // -> { ok: boolean; error?: string }
+  | { action: 'OPEN_RADAR_PANEL'; tab?: 'live' | 'tools' | 'bank' | 'stories' | 'history' } // -> { ok: boolean; error?: string }
   | { action: 'CLOSE_FLOATING_PANEL' }; // -> { ok: true }
 
 /** Speech-to-text request handled by the background (provider chosen automatically). */

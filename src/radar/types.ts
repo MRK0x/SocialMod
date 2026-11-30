@@ -74,6 +74,14 @@ export interface RadarReport {
   tools: RadarToolItem[];
   viral: RadarViralBreakdown;
   metrics?: RadarMetrics;
+  /** Detected content category / niche (e.g. 'comedy', 'football', 'tech', or custom) */
+  nicheId?: string;
+  /** Human-readable niche label */
+  nicheLabel?: string;
+  /** Number of trained comments from CommentBank injected into this analysis */
+  trainedExamplesUsed?: number;
+  /** Number of comments harvested from this post into CommentBank */
+  harvestedCount?: number;
   comments: RadarCommentsPack;
   sources: AiSource[];
   commented?: {

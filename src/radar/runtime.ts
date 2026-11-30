@@ -7,6 +7,7 @@ import { FrameCapture } from '../core/frame-capture';
 import { IgRateLimitError, IgWeb } from '../core/ig/web';
 import { CreatorStudio } from '../ui/creator-studio';
 import { RadarAnalyzer } from './analyzer';
+import { CommentBank } from './comment-bank';
 import { RadarReport } from './types';
 import { RadarVault } from './vault';
 
@@ -23,7 +24,17 @@ export interface RadarLiveStatus {
   dwellProgress: number; // 0..1
   scanningKey?: string;
   activeReport: RadarReport | null;
+  /** Currently focused visible Instagram post right on screen (even before any AI scan) */
+  focusedMedia?: {
+    key: string;
+    idOrCode: string;
+    shortcode?: string;
+    postUrl: string;
+    ownerUsername: string;
+    mediaType: 'image' | 'video' | 'carousel';
+  } | null;
   lastNewTools: number;
+  lastHarvest?: { key: string; added: number; nicheId: string; at: number };
   error?: string;
   aiConnected: boolean;
   pendingAuto: PendingAutoComment | null;
@@ -56,6 +67,7 @@ export class RadarRuntime {
   // Scan & connection guards
   private static inFlight = new Set<string>();
   private static failedKeys = new Set<string>();
+  private static autoHarvestedKeys = new Set<string>();
   private static connCheckedAt = 0;
   private static autoTimer: ReturnType<typeof setInterval> | null = null;
   private static autoLastAt = 0;
@@ -64,6 +76,7 @@ export class RadarRuntime {
     if (this.started) return;
     this.started = true;
 
+    void CommentBank.init();
     void RadarVault.init().then(() => {
       const latest = RadarVault.getReports()[0] || null;
       if (latest && !this.status.activeReport) {
@@ -292,6 +305,18 @@ export class RadarRuntime {
       this.focusedKey = target.key;
       this.dwellMs = 0;
 
+      const kindPath = target.media.mediaType === 'video' ? 'reel' : 'p';
+      const focusedMedia = {
+        key: target.key,
+        idOrCode: target.media.shortcode || target.media.id,
+        shortcode: target.media.shortcode,
+        postUrl: target.media.shortcode
+          ? `https://www.instagram.com/${kindPath}/${target.media.shortcode}/`
+          : location.href,
+        ownerUsername: target.media.owner?.username || 'instagram',
+        mediaType: target.media.mediaType,
+      };
+
       // If this post was already scanned earlier, surface its cached report immediately!
       const cached = RadarVault.getReport(target.key);
       if (cached) {
@@ -299,19 +324,38 @@ export class RadarRuntime {
           phase: 'ready',
           dwellProgress: 1,
           activeReport: cached,
+          focusedMedia,
           error: undefined,
         });
-        return;
+      } else {
+        this.updateStatus({
+          phase: this.status.phase === 'dwelling' ? (this.status.activeReport ? 'ready' : 'idle') : this.status.phase,
+          dwellProgress: 0,
+          focusedMedia,
+        });
       }
     }
 
-    if (!cfg.autoScan) return;
     if (target.media.isSponsored) return;
+
+    this.dwellMs += dt;
+
+    // 1. Fast comment auto-harvest on EVERY post you dwell on (~0.9s), completely independent of AI scan!
+    if (
+      cfg.autoHarvestComments !== false &&
+      this.dwellMs >= 900 &&
+      !this.autoHarvestedKeys.has(target.key)
+    ) {
+      this.autoHarvestedKeys.add(target.key);
+      void this.fastHarvestMedia(target.key, target.media, target.el);
+    }
+
+    // 2. AI Auto-Scan runs ONLY when user explicitly chose Auto mode (default is Manual!)
+    if (!cfg.autoScan) return;
     if (this.inFlight.has(target.key) || this.failedKeys.has(target.key) || RadarVault.getReport(target.key)) {
       return;
     }
 
-    this.dwellMs += dt;
     const thresholdMs = Math.max(2, Math.min(15, cfg.dwellSeconds || 4)) * 1000;
     const progress = Math.min(1, this.dwellMs / thresholdMs);
 
@@ -322,6 +366,46 @@ export class RadarRuntime {
     if (this.dwellMs >= thresholdMs) {
       this.dwellMs = 0;
       void this.triggerAutoScan(target.media, target.el);
+    }
+  }
+
+  /**
+   * Rapidly harvests comments from a post you stopped on (~0.9s dwell) and trains CommentBank
+   * under the fast-classified context niche without requiring or triggering any AI call.
+   */
+  private static async fastHarvestMedia(
+    key: string,
+    media: ExtractedMediaData,
+    cardEl: HTMLElement | null
+  ): Promise<void> {
+    const idOrCode = media.shortcode || media.id;
+    if (!idOrCode) return;
+    try {
+      await CommentBank.init();
+      const items = await IgWeb.getComments(idOrCode, {
+        maxPages: 2,
+        maxComments: 50,
+        pageDelayMs: 120,
+      });
+      if (!items.length) return;
+      const crowd = [
+        ...items.slice(0, 14).map((x) => x.text),
+        ...RadarAnalyzer.scrapeVisibleComments(cardEl, media.owner?.username, media.caption),
+      ];
+      const existingReport = RadarVault.getReport(key);
+      const nicheId = existingReport?.nicheId || CommentBank.classifyNicheFast(media, crowd).nicheId;
+      const res = await CommentBank.ingestComments(nicheId, items, {
+        shortcode: media.shortcode,
+        ownerUsername: media.owner?.username,
+      });
+      if (res.added > 0) {
+        Diagnostics.bump('commentsHarvested', res.added);
+        this.updateStatus({
+          lastHarvest: { key, added: res.added, nicheId, at: Date.now() },
+        });
+      }
+    } catch {
+      // Quietly ignore transient non-post DOM elements or login-gated endpoints
     }
   }
 
@@ -381,12 +465,49 @@ export class RadarRuntime {
       const crowdComments = RadarAnalyzer.scrapeVisibleComments(cardEl, media.owner?.username, media.caption);
       const durationSec = video && Number.isFinite(video.duration) ? video.duration : undefined;
 
+      await CommentBank.init();
+      const settings = SettingsManager.get();
+      const cfg = settings.radar;
+      const guessed = CommentBank.classifyNicheFast(media, crowdComments);
+      const postHasArabic = /[\u0600-\u06FF]/.test(`${media.caption || ''} ${crowdComments.join(' ')}`);
+      const preSamples =
+        cfg.useTrainedBank !== false && guessed.nicheId !== 'general'
+          ? CommentBank.getTrainingSamples(guessed.nicheId, 12, postHasArabic ? 'ar' : undefined).map((x) => x.text)
+          : [];
+
       const report = await RadarAnalyzer.analyzePost(media, {
         frames,
         domImageUrls,
         crowdComments,
         durationSec,
+        guessedNicheId: guessed.nicheId,
+        trainedSamples: preSamples,
       });
+
+      // If AI discovered the true niche from visual content (e.g. captionless comedy/football Reel)
+      // and we have trained examples for that niche, refine comments using its trained style memory.
+      if (
+        cfg.useTrainedBank !== false &&
+        report.nicheId &&
+        report.nicheId !== guessed.nicheId &&
+        !report.comments.skipAuto
+      ) {
+        const nicheTrained = CommentBank.getTrainingSamples(report.nicheId, 12, postHasArabic ? 'ar' : undefined);
+        if (nicheTrained.length >= 3) {
+          try {
+            const refined = await RadarAnalyzer.regenerateComments(
+              report,
+              cfg.commentStyle || 'auto',
+              settings.language,
+              report.nicheId
+            );
+            report.comments = refined.comments;
+            report.trainedExamplesUsed = refined.trainedExamplesUsed;
+          } catch {
+            // Keep initial comments if refinement fails
+          }
+        }
+      }
 
       const { newToolsCount } = await RadarVault.saveReport(report);
       Diagnostics.bump('radarScanned');
@@ -401,7 +522,12 @@ export class RadarRuntime {
         error: undefined,
       });
 
-      const cfg = SettingsManager.get().radar;
+      // Auto-harvest top comments in background into the verified niche Training Bank
+      if (cfg.autoHarvestComments !== false && !media.isSponsored && !this.autoHarvestedKeys.has(report.key)) {
+        this.autoHarvestedKeys.add(report.key);
+        void this.harvestPostComments(report, report.nicheId, 1, 25);
+      }
+
       if (cfg.enabled && cfg.commentMode === 'auto' && !media.isSponsored) {
         this.maybeScheduleAutoComment(report, media);
       }
@@ -522,5 +648,60 @@ export class RadarRuntime {
       Diagnostics.error('RadarComment', err);
       return { ok: false, error: msg };
     }
+  }
+
+  /**
+   * Harvests real comments from a post into CommentBank under its detected (or chosen) niche.
+   * Called automatically with 1 page on scanned posts, or manually with 3+ pages for deep training.
+   */
+  public static async harvestPostComments(
+    report: RadarReport,
+    nicheOverride?: string,
+    maxPages = 3,
+    maxComments = 75
+  ): Promise<{ ok: boolean; added: number; fetched: number; totalInNiche: number; error?: string }> {
+    const nicheId = CommentBank.normalizeNicheId(nicheOverride || report.nicheId || 'general');
+    try {
+      const targetId = report.shortcode || report.mediaId;
+      const items = await IgWeb.getComments(targetId, { maxPages, maxComments });
+      const res = await CommentBank.ingestComments(nicheId, items, {
+        shortcode: report.shortcode,
+        ownerUsername: report.ownerUsername,
+      });
+      if (res.added > 0) {
+        Diagnostics.bump('commentsHarvested', res.added);
+      }
+      const nextCount = (report.harvestedCount || 0) + res.added;
+      const updatedReport: RadarReport = { ...report, harvestedCount: nextCount };
+      await RadarVault.saveReport(updatedReport);
+      if (this.status.activeReport?.key === report.key) {
+        this.updateStatus({ activeReport: updatedReport });
+      }
+      return { ok: true, added: res.added, fetched: items.length, totalInNiche: res.totalInNiche };
+    } catch (err: any) {
+      return {
+        ok: false,
+        added: 0,
+        fetched: 0,
+        totalInNiche: CommentBank.getByNiche(nicheId).length,
+        error: err?.message || String(err),
+      };
+    }
+  }
+
+  /** Re-classifies a report into another niche (e.g. user overrides 'general' -> 'comedy'). */
+  public static async changeReportNiche(report: RadarReport, newNicheId: string): Promise<RadarReport> {
+    const niche = CommentBank.getNiche(newNicheId);
+    const lang = SettingsManager.get().language;
+    const updated: RadarReport = {
+      ...report,
+      nicheId: niche.id,
+      nicheLabel: lang === 'ar' ? niche.labelAr : niche.labelEn,
+    };
+    await RadarVault.saveReport(updated);
+    if (this.status.activeReport?.key === report.key) {
+      this.updateStatus({ activeReport: updated });
+    }
+    return updated;
   }
 }

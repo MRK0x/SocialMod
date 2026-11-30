@@ -300,11 +300,17 @@ const UI_COPY = {
     lblRadar: 'رادار الذكاء والتعليق التلقائي',
     tRadarEnabled: 'تفعيل رادار المنشورات الذكي',
     dRadarEnabled: 'يلتقط الصور والكاروسيل والريلز ويستخرج الأدوات ويفكك الخوارزمية',
-    tRadarAuto: 'التقاط تلقائي أثناء التصفح',
-    dRadarAuto: 'فحص المنشور الذي تتوقف عنده تلقائياً وحفظ أدواته بالخزنة',
+    tRadarAuto: 'تحليل الذكاء تلقائياً أثناء التصفح',
+    dRadarAuto: 'عند إطفائه (الافتراضي) يكون التحليل يدوياً بضغطة زر منك فقط',
     tRadarDwell: 'مدة التوقف قبل الفحص التلقائي',
-    tRadarHover: 'زر فحص سريع على المنشورات',
-    dRadarHover: 'شريحة علوية على المنشور وزر داخل شريط الفيديو للفحص الفوري',
+    tRadarHover: 'أزرار سريعة على المنشورات (فحص + ستوريات)',
+    dRadarHover: 'أزرار فورية فوق كل منشور وفي شريط الفيديو للفحص أو مشاهدة ستوريات المعلّقين',
+    tRadarHarvest: 'سحب سريع للتعليقات عند التوقف',
+    dRadarHarvest: 'يسحب تعليقات كل منشور تتوقف عليه فوراً حسب تصنيفه بدون انتظار AI',
+    tRadarTrain: 'تدريب الذكاء على بنك التعليقات',
+    dRadarTrain: 'يجعل الذكاء يتعلم أسلوب ونبرة تعليقات نفس التصنيف عند الرد',
+    tRadarStoryDelay: 'الفاصل بين مشاهدات الستوري (ثانية)',
+    dRadarStoryDelay: 'حدد عدد الثواني بين كل ستوري وآخر (بدون حد أقصى للعدد)',
     tRadarCommentMode: 'وضع التعليق الذكي',
     optCmSuggest: 'اقتراح بضغطة',
     optCmAuto: 'تلقائي كامل',
@@ -315,10 +321,14 @@ const UI_COPY = {
     optCsInfo: 'معلومة 💡',
     optCsFunny: 'تحشيش 😂',
     optCsQuestion: 'سؤال 💬',
-    btnOpenRadar: 'فتح خزنة الأدوات والرادار',
+    btnOpenRadar: 'الرادار والأدوات',
+    btnOpenBank: 'بنك التدريب',
+    btnOpenStories: 'ستوري المعلّقين',
     radarOpened: 'تم فتح لوحة الرادار في صفحة إنستقرام',
     diagRadar: 'منشورات فحصها الرادار',
     diagComments: 'تعليقات ذكية منشورة',
+    diagHarvested: 'تعليقات مسحوبة للتدريب',
+    diagStories: 'ستوريات معلّقين مشاهدة',
     tStoryUploader: 'نشر ستوري من المتصفح',
     dStoryUploader: 'تجريبي: زر عائم في إنستقرام لرفع صورة أو فيديو كستوري',
     lblAgents: 'وكلاء الذكاء الاصطناعي (MCP)',
@@ -639,11 +649,17 @@ const UI_COPY = {
     lblRadar: 'AI Post Radar & Smart Comment',
     tRadarEnabled: 'Enable AI Post Radar',
     dRadarEnabled: 'Scans photos, carousels, and Reels to extract tools and decode virality',
-    tRadarAuto: 'Auto-scan while browsing',
-    dRadarAuto: 'Automatically analyze posts you dwell on and save tools to your vault',
+    tRadarAuto: 'Auto AI analysis while browsing',
+    dRadarAuto: 'Off by default (Manual): AI only analyzes posts when you click Scan',
     tRadarDwell: 'Dwell time before auto-scan',
-    tRadarHover: 'Quick scan button on posts',
-    dRadarHover: 'Top hover chip on posts and Radar button in the video HUD',
+    tRadarHover: 'Quick post buttons (Scan + Stories)',
+    dRadarHover: 'Instant buttons on posts and video HUD to scan or watch commenters’ stories',
+    tRadarHarvest: 'Fast comment harvest on dwell',
+    dRadarHarvest: 'Rapidly saves comments from every post you pause on without waiting for AI',
+    tRadarTrain: 'Train AI with Comment Bank',
+    dRadarTrain: 'Feeds top saved comments from the same niche into AI replies',
+    tRadarStoryDelay: 'Story view delay (seconds)',
+    dRadarStoryDelay: 'Exact seconds between each story view (unlimited commenters)',
     tRadarCommentMode: 'Smart comment mode',
     optCmSuggest: '1-click suggest',
     optCmAuto: 'Guarded auto',
@@ -654,10 +670,14 @@ const UI_COPY = {
     optCsInfo: 'Insight 💡',
     optCsFunny: 'Witty 😂',
     optCsQuestion: 'Question 💬',
-    btnOpenRadar: 'Open Radar & Tools Vault',
+    btnOpenRadar: 'Radar & Tools',
+    btnOpenBank: 'Training Bank',
+    btnOpenStories: 'Story Viewer',
     radarOpened: 'Radar drawer opened on the Instagram page',
     diagRadar: 'Posts scanned by Radar',
     diagComments: 'Smart comments posted',
+    diagHarvested: 'Comments harvested for training',
+    diagStories: 'Commenter stories viewed',
     tStoryUploader: 'Post stories from the browser',
     dStoryUploader: 'Experimental: floating button on Instagram to upload a photo or video story',
     lblAgents: 'AI agents (MCP)',
@@ -1933,6 +1953,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const toolsMsg = document.getElementById('tools-msg') as HTMLElement;
   const btnPostStory = document.getElementById('btn-post-story') as HTMLButtonElement;
   const btnOpenRadar = document.getElementById('btn-open-radar') as HTMLButtonElement | null;
+  const btnOpenBank = document.getElementById('btn-open-bank') as HTMLButtonElement | null;
+  const btnOpenStories = document.getElementById('btn-open-stories') as HTMLButtonElement | null;
 
   const getRadar = (): RadarSettings => ({
     ...DEFAULT_SETTINGS.radar,
@@ -1945,10 +1967,26 @@ document.addEventListener('DOMContentLoaded', async () => {
   };
 
   document.querySelectorAll<HTMLInputElement>('input[data-radar]').forEach((el) => {
-    const key = el.dataset.radar as 'enabled' | 'autoScan' | 'manualButton';
+    const key = el.dataset.radar as
+      | 'enabled'
+      | 'autoScan'
+      | 'manualButton'
+      | 'autoHarvestComments'
+      | 'useTrainedBank';
     el.checked = Boolean(getRadar()[key]);
     el.addEventListener('change', () => saveRadar((r) => { r[key] = el.checked; }));
   });
+
+  const storyDelayInput = document.getElementById('radar-story-delay') as HTMLInputElement | null;
+  if (storyDelayInput) {
+    storyDelayInput.value = String(getRadar().storyDelaySeconds ?? 2);
+    storyDelayInput.addEventListener('change', () => {
+      const n = Number(storyDelayInput.value);
+      const clamped = Number.isFinite(n) ? Math.max(0, Math.min(60, Math.round(n * 10) / 10)) : 2;
+      storyDelayInput.value = String(clamped);
+      void saveRadar((r) => { r.storyDelaySeconds = clamped; });
+    });
+  }
 
   const syncRadarChoice = (group: HTMLElement) => {
     const key = group.dataset.radarChoice as keyof RadarSettings;
@@ -1984,14 +2022,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     return tab;
   };
 
-  btnOpenRadar?.addEventListener('click', async () => {
+  const openRadarTab = async (panelTab: 'live' | 'tools' | 'bank' | 'stories' | 'history') => {
     const tab = await getActiveTab();
     if (!tab?.id || (tab.url && !INSTAGRAM_URL_RE.test(tab.url))) {
       flash(toolsMsg, c('storyNotIg'), 'warn', 3500);
       return;
     }
     try {
-      const res = await chrome.tabs.sendMessage(tab.id, { action: 'OPEN_RADAR_PANEL', tab: 'tools' });
+      const res = await chrome.tabs.sendMessage(tab.id, { action: 'OPEN_RADAR_PANEL', tab: panelTab });
       if (res?.ok) {
         flash(toolsMsg, c('radarOpened'));
         if (window.top === window) setTimeout(() => window.close(), 500);
@@ -2001,7 +2039,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch {
       flash(toolsMsg, c('storyNoAnswer'), 'error', 5000);
     }
-  });
+  };
+
+  btnOpenRadar?.addEventListener('click', () => void openRadarTab('tools'));
+  btnOpenBank?.addEventListener('click', () => void openRadarTab('bank'));
+  btnOpenStories?.addEventListener('click', () => void openRadarTab('stories'));
 
   btnPostStory.addEventListener('click', async () => {
     if (!SettingsManager.get().storyUploader) {
@@ -2074,6 +2116,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       'policyHidden',
       'radarScanned',
       'commentsPosted',
+      'commentsHarvested',
+      'storiesViewed',
     ] as const).forEach(
       (k) => setStat(k, nf.format(Number(snap?.[k] || 0)))
     );
@@ -2201,6 +2245,20 @@ function sanitizeImportedSettings(raw: unknown): Partial<UserSettings> | null {
         }
         if (typeof r.cooldownSeconds === 'number' && Number.isFinite(r.cooldownSeconds)) {
           radar.cooldownSeconds = Math.max(20, Math.min(600, Math.round(r.cooldownSeconds)));
+        }
+        if (typeof r.autoHarvestComments === 'boolean') radar.autoHarvestComments = r.autoHarvestComments;
+        if (typeof r.useTrainedBank === 'boolean') radar.useTrainedBank = r.useTrainedBank;
+        if (typeof r.storyMaxUsersPerPost === 'number' && Number.isFinite(r.storyMaxUsersPerPost)) {
+          radar.storyMaxUsersPerPost = Math.max(5, Math.min(60, Math.round(r.storyMaxUsersPerPost)));
+        }
+        if (typeof r.storyMaxPerHour === 'number' && Number.isFinite(r.storyMaxPerHour)) {
+          radar.storyMaxPerHour = Math.max(10, Math.min(200, Math.round(r.storyMaxPerHour)));
+        }
+        if (typeof r.storyMaxPerDay === 'number' && Number.isFinite(r.storyMaxPerDay)) {
+          radar.storyMaxPerDay = Math.max(0, Math.min(10000, Math.round(r.storyMaxPerDay)));
+        }
+        if (typeof r.storyDelaySeconds === 'number' && Number.isFinite(r.storyDelaySeconds)) {
+          radar.storyDelaySeconds = Math.max(0, Math.min(60, Math.round(r.storyDelaySeconds * 10) / 10));
         }
         out.radar = radar;
       }

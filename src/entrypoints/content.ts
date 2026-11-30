@@ -15,7 +15,10 @@ import { FloatingLauncher } from '../ui/floating-launcher';
 import { PolicyRuntime } from '../policy/runtime';
 import { FocusDmTools } from '../modules/extras/focus-dm-tools';
 import { FeedTools } from '../modules/extras/feed-tools';
+import { IgWeb, StorySeenMeta } from '../core/ig/web';
+import { CommentBank } from '../radar/comment-bank';
 import { RadarRuntime } from '../radar/runtime';
+import { CommenterStoryViewer } from '../radar/story-viewer';
 import { RadarPanel } from '../ui/radar-panel';
 import { ExtractedMediaData, TabMessage, UserSettings } from '../types';
 
@@ -65,6 +68,10 @@ function start(name: string, fn: () => void): void {
       } else if (action === 'GHOST_TRIGGERED') {
         Diagnostics.bump(data?.kind === 'dm' ? 'dmSeenBlocked' : 'storySeenBlocked');
         console.info(`[SocialMod] Ghost ${data?.kind === 'dm' ? 'DM' : 'Story'}: seen receipt blocked`);
+      } else if (action === 'STORY_SEEN_META' && data?.docId) {
+        IgWeb.rememberStorySeenMeta(data as StorySeenMeta);
+      } else if (action === 'STORY_QUERY_META' && data?.docId) {
+        IgWeb.rememberStoryQueryMeta(data as StorySeenMeta);
       } else if (action === 'PONG') {
         Diagnostics.set('interceptorAlive', true);
       }
@@ -146,7 +153,9 @@ function start(name: string, fn: () => void): void {
     start('FocusDmTools', () => FocusDmTools.init());
     // Beegram-inspired: confirmations, hold-to-speed, inline insights, story expiry, profile & comment tools
     start('FeedTools', () => FeedTools.init());
-    // AI Post Radar + Tools Vault + Smart AI Auto-Comment
+    // AI Post Radar + Comment Training Bank + Commenters Story Viewer + Smart AI Auto-Comment
+    start('CommentBank', () => { void CommentBank.init(); });
+    start('CommenterStoryViewer', () => { void CommenterStoryViewer.init(); });
     start('RadarRuntime', () => RadarRuntime.init());
     start('RadarPanel', () => RadarPanel.init());
   }

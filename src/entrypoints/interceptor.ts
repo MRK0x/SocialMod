@@ -372,6 +372,11 @@ import { HiddenDetector } from '../core/hidden-detector';
     if (event.source !== window || !event.data || event.data.source !== 'INSTAMOD_ISOLATED') return;
     if (event.data.action === 'PING') {
       postPong();
+      probeRelayOps();
+      return;
+    }
+    if (event.data.action === 'PROBE_STORY_OPS') {
+      probeRelayOps();
       return;
     }
     if (event.data.action === 'STEALTH_FLAGS' && event.data.data) {
@@ -458,6 +463,131 @@ import { HiddenDetector } from '../core/hidden-detector';
     window.postMessage({ source: 'INSTAMOD_MAIN', action: 'GHOST_TRIGGERED', data: { kind, url } }, '*');
   };
 
+  let lastSeenMetaKey = '';
+  let lastQueryMetaKey = '';
+
+  const emitStoryOpMeta = (
+    kind: 'STORY_SEEN_META' | 'STORY_QUERY_META',
+    docId: string,
+    friendly: string,
+    varKeys: string[] = []
+  ) => {
+    if (!/^\d{6,}$/.test(docId)) return;
+    const key = `${docId}:${friendly}`;
+    if (kind === 'STORY_SEEN_META') {
+      if (key === lastSeenMetaKey) return;
+      lastSeenMetaKey = key;
+    } else {
+      if (key === lastQueryMetaKey) return;
+      lastQueryMetaKey = key;
+    }
+    window.postMessage(
+      { source: 'INSTAMOD_MAIN', action: kind, data: { docId, friendly, varKeys } },
+      '*'
+    );
+  };
+
+  const extractDocIdFromModule = (mod: any): string => {
+    if (!mod) return '';
+    if (typeof mod === 'string' && /^\d{6,}$/.test(mod)) return mod;
+    const candidates = [mod.default, mod.params?.id, mod.id, mod.queryID, mod.operation?.id];
+    for (const c of candidates) {
+      if (typeof c === 'string' && /^\d{6,}$/.test(c)) return c;
+    }
+    return '';
+  };
+
+  const STORY_QUERY_MODULES: Array<[string, string, string[]]> = [
+    ['PolarisStoriesV3ReelPageStandaloneQuery_instagramRelayOperation', 'PolarisStoriesV3ReelPageStandaloneQuery', ['reel_ids_arr']],
+    ['PolarisStoriesV3ReelPageStandaloneQuery.graphql', 'PolarisStoriesV3ReelPageStandaloneQuery', ['reel_ids_arr']],
+    ['PolarisStoriesV3ReelPageGalleryQuery_instagramRelayOperation', 'PolarisStoriesV3ReelPageGalleryQuery', ['reel_ids_arr']],
+    ['PolarisStoriesV3ReelPageGalleryQuery.graphql', 'PolarisStoriesV3ReelPageGalleryQuery', ['reel_ids_arr']],
+    ['PolarisStoriesV3ReelPageStandaloneDirectQuery_instagramRelayOperation', 'PolarisStoriesV3ReelPageStandaloneDirectQuery', ['reel_ids_arr']],
+    ['PolarisStoriesV3ReelPageStandaloneDirectQuery.graphql', 'PolarisStoriesV3ReelPageStandaloneDirectQuery', ['reel_ids_arr']],
+  ];
+
+  const STORY_SEEN_MODULES: Array<[string, string, string[]]> = [
+    ['PolarisStoriesV3SeenMutation_instagramRelayOperation', 'PolarisStoriesV3SeenMutation', ['reelId', 'reelMediaId', 'reelMediaOwnerId', 'reelMediaTakenAt', 'viewSeenAt']],
+    ['PolarisStoriesV3SeenMutation.graphql', 'PolarisStoriesV3SeenMutation', ['reelId', 'reelMediaId', 'reelMediaOwnerId', 'reelMediaTakenAt', 'viewSeenAt']],
+    ['usePolarisStoriesV3SeenMutation_instagramRelayOperation', 'usePolarisStoriesV3SeenMutation', ['reelId', 'reelMediaId', 'reelMediaOwnerId', 'reelMediaTakenAt', 'viewSeenAt']],
+    ['usePolarisStoriesV3SeenMutation.graphql', 'usePolarisStoriesV3SeenMutation', ['reelId', 'reelMediaId', 'reelMediaOwnerId', 'reelMediaTakenAt', 'viewSeenAt']],
+    ['PolarisAPIReelSeenMutation_instagramRelayOperation', 'PolarisAPIReelSeenMutation', ['reelId', 'reelMediaId', 'reelMediaOwnerId', 'reelMediaTakenAt', 'viewSeenAt']],
+    ['PolarisAPIReelSeenMutation.graphql', 'PolarisAPIReelSeenMutation', ['reelId', 'reelMediaId', 'reelMediaOwnerId', 'reelMediaTakenAt', 'viewSeenAt']],
+  ];
+
+  /** Probes Instagram's live Haste/Bootloader module registry for current persisted GraphQL doc_ids. */
+  const probeRelayOps = () => {
+    const req = (window as any).require;
+    const reqLazy = (window as any).requireLazy;
+
+    const tryList = (
+      kind: 'STORY_QUERY_META' | 'STORY_SEEN_META',
+      defs: Array<[string, string, string[]]>
+    ) => {
+      for (const [modName, friendly, defaultVars] of defs) {
+        if (typeof req === 'function') {
+          try {
+            const mod = req(modName);
+            const id = extractDocIdFromModule(mod);
+            if (id) {
+              emitStoryOpMeta(kind, id, friendly, defaultVars);
+              return;
+            }
+          } catch {
+            // Module not loaded synchronously yet
+          }
+        }
+        if (typeof reqLazy === 'function') {
+          try {
+            reqLazy([modName], (mod: any) => {
+              const id = extractDocIdFromModule(mod);
+              if (id) emitStoryOpMeta(kind, id, friendly, defaultVars);
+            });
+          } catch {
+            // Ignored
+          }
+        }
+      }
+    };
+
+    tryList('STORY_QUERY_META', STORY_QUERY_MODULES);
+    tryList('STORY_SEEN_META', STORY_SEEN_MODULES);
+  };
+
+  const STORY_QUERY_OP_RE = /PolarisStoriesV3ReelPage(?:Standalone|Gallery|Direct).*Query|ReelsMediaQuery/i;
+
+  const captureStorySeenMeta = (url: string, body: string, friendlyHeader: string) => {
+    if (!GRAPHQL_RE.test(url) || !body) return;
+    const docMatch = body.match(/(?:^|&)doc_id=(\d{6,})/);
+    if (!docMatch) return;
+    const docId = docMatch[1];
+    const friendly = friendlyHeader || readFriendlyFromBody(body) || '';
+
+    let varKeys: string[] = [];
+    const varsMatch = body.match(/(?:^|&)variables=([^&]+)/);
+    if (varsMatch) {
+      try {
+        const parsed = JSON.parse(decodeURIComponent(varsMatch[1].replace(/\+/g, ' ')));
+        if (parsed && typeof parsed === 'object') varKeys = Object.keys(parsed);
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (isStorySeenRequest(url, body, friendlyHeader)) {
+      emitStoryOpMeta('STORY_SEEN_META', docId, friendly || 'PolarisStoriesV3SeenMutation', varKeys);
+      return;
+    }
+
+    if (
+      STORY_QUERY_OP_RE.test(friendly) ||
+      varKeys.includes('reel_ids_arr') ||
+      (varKeys.includes('reel_ids') && /stor/i.test(friendly))
+    ) {
+      emitStoryOpMeta('STORY_QUERY_META', docId, friendly || 'PolarisStoriesV3ReelPageStandaloneQuery', varKeys);
+    }
+  };
+
   /** Which ghost rule (if any) a request falls under. */
   const ghostBlockKind = (url: string, body: string, friendlyHeader: string): 'story' | 'dm' | null => {
     if (stealth.story && isStorySeenRequest(url, body, friendlyHeader)) return 'story';
@@ -468,27 +598,31 @@ import { HiddenDetector } from '../core/hidden-detector';
   // 1. Hook window.fetch
   const originalFetch = window.fetch;
   window.fetch = async function (...args) {
-    if (stealth.story || stealth.dm) {
-      try {
-        const input = args[0];
-        const init = args[1];
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request)?.url || '';
+    try {
+      const input = args[0];
+      const init = args[1];
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request)?.url || '';
+      const friendly = readFriendlyName(init?.headers) || (input instanceof Request ? readFriendlyName(input.headers) : '');
+      const needsBody = stealth.story || stealth.dm || GRAPHQL_RE.test(url);
+      if (needsBody) {
         let body = bodyToString(init?.body);
         if (!body && input instanceof Request && GRAPHQL_RE.test(url)) {
           body = await input.clone().text().catch(() => '');
         }
-        const friendly = readFriendlyName(init?.headers) || (input instanceof Request ? readFriendlyName(input.headers) : '');
-        const kind = ghostBlockKind(url, body, friendly);
-        if (kind) {
-          notifyGhostBlocked(url, kind);
-          return new Response(fakeSuccessBody(url), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          });
+        captureStorySeenMeta(url, body, friendly);
+        if (stealth.story || stealth.dm) {
+          const kind = ghostBlockKind(url, body, friendly);
+          if (kind) {
+            notifyGhostBlocked(url, kind);
+            return new Response(fakeSuccessBody(url), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            });
+          }
         }
-      } catch {
-        // Never break the host app; fall through to the real request
       }
+    } catch {
+      // Never break the host app; fall through to the real request
     }
 
     const response = await originalFetch.apply(this, args);
@@ -566,19 +700,23 @@ import { HiddenDetector } from '../core/hidden-detector';
   };
 
   XMLHttpRequest.prototype.send = function (...args: any[]) {
-    if (stealth.story || stealth.dm) {
-      try {
-        const url = (this as any).__instamod_url__ || '';
+    try {
+      const url = (this as any).__instamod_url__ || '';
+      const friendly = (this as any).__instamod_friendly__ || '';
+      if (stealth.story || stealth.dm || GRAPHQL_RE.test(url)) {
         const body = bodyToString(args[0]);
-        const kind = ghostBlockKind(url, body, (this as any).__instamod_friendly__ || '');
-        if (kind) {
-          notifyGhostBlocked(url, kind);
-          resolveXhrLocally(this, url);
-          return;
+        captureStorySeenMeta(url, body, friendly);
+        if (stealth.story || stealth.dm) {
+          const kind = ghostBlockKind(url, body, friendly);
+          if (kind) {
+            notifyGhostBlocked(url, kind);
+            resolveXhrLocally(this, url);
+            return;
+          }
         }
-      } catch {
-        // Fall through to the real request
       }
+    } catch {
+      // Fall through to the real request
     }
 
     this.addEventListener('load', function () {
@@ -717,9 +855,13 @@ import { HiddenDetector } from '../core/hidden-detector';
   };
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', scanInitialState);
+    document.addEventListener('DOMContentLoaded', () => {
+      scanInitialState();
+      setTimeout(probeRelayOps, 1800);
+    });
   } else {
     scanInitialState();
+    setTimeout(probeRelayOps, 1800);
   }
   postPong();
 })();

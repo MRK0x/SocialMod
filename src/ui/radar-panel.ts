@@ -7,11 +7,13 @@ import { I18n } from '../core/i18n';
 import { SettingsManager } from '../core/settings';
 import { MediaRegistry } from '../core/media-registry';
 import { RadarAnalyzer } from '../radar/analyzer';
+import { CommentBank } from '../radar/comment-bank';
 import { RadarLiveStatus, RadarRuntime } from '../radar/runtime';
+import { CommenterStoryViewer, StoryViewerStatus } from '../radar/story-viewer';
 import { RadarReport, RadarToolKind, SavedRadarTool } from '../radar/types';
 import { RadarVault } from '../radar/vault';
 
-type PanelTab = 'live' | 'tools' | 'history';
+type PanelTab = 'live' | 'tools' | 'bank' | 'stories' | 'history';
 type ToolFilter = 'all' | 'starred' | 'tools' | 'ai' | 'apps' | 'trends';
 
 const SVG = {
@@ -26,6 +28,7 @@ const SVG = {
   copy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
   trash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg>`,
   download: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>`,
+  eye: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`,
 };
 
 const COPY = {
@@ -35,9 +38,56 @@ const COPY = {
     rescan: 'إعادة فحص',
     hoverScan: 'فحص بالرادار',
     hoverReady: 'تقرير الرادار ✓',
+    hoverStories: 'ستوريات',
+    aiModeManual: 'AI: يدوي',
+    aiModeAuto: 'AI: تلقائي',
     tabLive: 'المنشور',
     tabTools: 'الأدوات',
+    tabBank: 'التدريب',
+    tabStories: 'الستوريات',
     tabHistory: 'السجل',
+    nicheLabel: 'السياق:',
+    trainedBadge: 'متدرّب على',
+    harvestBtn: 'سحب تعليقات للتدريب',
+    harvestBusy: 'جاري سحب التعليقات…',
+    harvestDone: 'تم حفظ',
+    harvestNone: 'كل التعليقات محفوظة مسبقاً',
+    watchStoriesBtn: 'شاهد ستوريات المعلّقين',
+    bankQuickTitle: 'من البنك المدرب لهذا السياق (اضغط للاستخدام المباشر)',
+    bankQuickEmpty: 'لا توجد تعليقات مدربة لهذا التصنيف بعد — اضغط "سحب تعليقات للتدريب" بالاعلى.',
+    saveToBankBtn: 'حفظ بالبنك ★',
+    savedToBank: 'حُفظ بالتدريب ✓',
+    bankSearch: 'ابحث داخل تعليقات التدريب…',
+    bankAddPlaceholder: 'أضف تعليقاً ذهنياً لتدريب هذا التصنيف…',
+    bankAddBtn: 'إضافة ★',
+    bankNewNiche: '+ تصنيف جديد',
+    bankNicheNamePh: 'اسم التصنيف (مثلاً: برمجة، سيارات، مقالب)',
+    bankNicheKwPh: 'كلمات مفتاحية مفصولة بفاصلة (اختياري)',
+    bankCreateNiche: 'إنشاء',
+    bankExport: 'تصدير JSON',
+    bankImport: 'استيراد JSON',
+    bankClearNiche: 'مسح التصنيف',
+    bankEmpty: 'هذا التصنيف فارغ حالياً. تصفّح منشورات مشابهة أو اضغط "سحب تعليقات للتدريب" أو أضف تعليقاتك يدوياً.',
+    bankManualTag: 'يدوي',
+    storiesTitle: 'مشاهدة كل ستوريات المعلّقين',
+    storiesSub: 'توقّف على أي منشور واضغط مباشرة — يسحب كل المعلّقين ويشاهد كل الستوريات النشطة بدون حد أقصى وبفاصل الثواني الذي تحدده.',
+    storiesTargetLbl: 'المنشور الحالي المستهدف',
+    storiesNoTarget: 'توقّف على أي منشور أو ريلز على إنستقرام أولاً ثم اضغط تحديث.',
+    storiesDelayLbl: 'الفاصل بين كل مشاهدة وأخرى (ثانية)',
+    storiesDelayUnit: 'ثانية',
+    storiesRefreshTarget: 'تحديث المنشور',
+    storiesStart: 'مشاهدة كل ستوريات المعلّقين الآن',
+    storiesPause: 'إيقاف مؤقت',
+    storiesResume: 'استئناف',
+    storiesStop: 'إيقاف',
+    storiesFound: 'معلّق',
+    storiesActive: 'لديهم ستوري',
+    storiesViewed: 'ستوري مشاهدة',
+    storiesSlideOf: 'ستوري',
+    storiesGhostNote: 'تم تعطيل تخفي الستوري مؤقتاً لهذه الجلسة فقط وسيعود تلقائياً فور الانتهاء.',
+    storiesLogTitle: 'سجل الستوريات المشاهدة مؤخراً',
+    storiesEmptyLog: 'لم تشاهد ستوريات المعلّقين بعد.',
+    storiesSlidesWord: 'ستوري',
     noAiTitle: 'اربط حساب ذكاء اصطناعي أولاً',
     noAiSub: 'افتح إعدادات SocialMod ← تبويب AI وسجّل دخولك في Gemini أو OpenRouter أو ChatGPT ليبدأ الرادار تلقائياً.',
     idleTitle: 'الرادار جاهز للالتقاط',
@@ -127,9 +177,56 @@ const COPY = {
     rescan: 'Rescan',
     hoverScan: 'Radar Scan',
     hoverReady: 'Radar Ready ✓',
-    tabLive: 'Live Post',
-    tabTools: 'Tools Vault',
+    hoverStories: 'Stories',
+    aiModeManual: 'AI: Manual',
+    aiModeAuto: 'AI: Auto',
+    tabLive: 'Post',
+    tabTools: 'Tools',
+    tabBank: 'Bank',
+    tabStories: 'Stories',
     tabHistory: 'History',
+    nicheLabel: 'Niche:',
+    trainedBadge: 'Trained on',
+    harvestBtn: 'Harvest comments',
+    harvestBusy: 'Harvesting…',
+    harvestDone: 'Saved',
+    harvestNone: 'All comments already saved',
+    watchStoriesBtn: 'Watch commenters’ stories',
+    bankQuickTitle: 'From trained bank for this niche (click to insert)',
+    bankQuickEmpty: 'No trained comments for this niche yet — click "Harvest comments" above.',
+    saveToBankBtn: 'Save to Bank ★',
+    savedToBank: 'Saved to Bank ✓',
+    bankSearch: 'Search trained comments…',
+    bankAddPlaceholder: 'Add a golden comment to train this niche…',
+    bankAddBtn: 'Add ★',
+    bankNewNiche: '+ New niche',
+    bankNicheNamePh: 'Niche name (e.g. Drifting, Crypto, Skit)',
+    bankNicheKwPh: 'Comma-separated keywords (optional)',
+    bankCreateNiche: 'Create',
+    bankExport: 'Export JSON',
+    bankImport: 'Import JSON',
+    bankClearNiche: 'Clear niche',
+    bankEmpty: 'No comments trained in this niche yet. Browse matching posts, click "Harvest comments", or add examples manually.',
+    bankManualTag: 'Manual',
+    storiesTitle: 'Watch All Commenters’ Stories',
+    storiesSub: 'Stop on any post and click straight away — pulls ALL commenters and watches ALL active unseen stories with your chosen delay in seconds.',
+    storiesTargetLbl: 'Current focused post',
+    storiesNoTarget: 'Focus any Instagram post or Reel first, then click refresh.',
+    storiesDelayLbl: 'Delay between each story view (seconds)',
+    storiesDelayUnit: 'sec',
+    storiesRefreshTarget: 'Refresh post',
+    storiesStart: 'Watch all commenters’ stories now',
+    storiesPause: 'Pause',
+    storiesResume: 'Resume',
+    storiesStop: 'Stop',
+    storiesFound: 'commenters',
+    storiesActive: 'with stories',
+    storiesViewed: 'slides viewed',
+    storiesSlideOf: 'slide',
+    storiesGhostNote: 'Ghost Story is temporarily bypassed for this session only and restores automatically when done.',
+    storiesLogTitle: 'Recently Viewed Commenters',
+    storiesEmptyLog: 'No commenter stories viewed yet.',
+    storiesSlidesWord: 'stories',
     noAiTitle: 'Connect an AI provider first',
     noAiSub: 'Open SocialMod settings → AI tab and sign in with Gemini, OpenRouter, or ChatGPT so the Radar can analyze posts.',
     idleTitle: 'Radar armed and listening',
@@ -240,7 +337,10 @@ export class RadarPanel {
   private static rootEl: HTMLElement | null = null;
   private static orbBtn: HTMLButtonElement | null = null;
   private static orbBadge: HTMLElement | null = null;
-  private static hoverBtn: HTMLButtonElement | null = null;
+  private static hoverBar: HTMLElement | null = null;
+  private static hoverScanBtn: HTMLButtonElement | null = null;
+  private static hoverStoriesBtn: HTMLButtonElement | null = null;
+  private static aiModeBtn: HTMLButtonElement | null = null;
   private static dockEl: HTMLElement | null = null;
   private static drawerEl: HTMLElement | null = null;
   private static drawerBody: HTMLElement | null = null;
@@ -256,6 +356,11 @@ export class RadarPanel {
   private static hoveredArticle: HTMLElement | null = null;
   private static hoveredMedia: ExtractedMediaData | null = null;
   private static commentFeedback: { key: string; msg: string; error?: boolean } | null = null;
+  private static harvestBusyKey = '';
+  private static harvestFeedback: { key: string; msg: string; error?: boolean } | null = null;
+  private static bankNicheId = 'comedy';
+  private static bankQuery = '';
+  private static showNewNicheForm = false;
   private static regenBusyKey = '';
   private static postingBusy = false;
 
@@ -267,7 +372,7 @@ export class RadarPanel {
     RadarRuntime.onStatus((st) => {
       this.syncOrb(st);
       this.syncDock(st);
-      if (this.isOpenState && this.activeTab === 'live') {
+      if (this.isOpenState && (this.activeTab === 'live' || (this.activeTab === 'stories' && !CommenterStoryViewer.isRunning()))) {
         this.renderDrawerBody();
       }
     });
@@ -275,6 +380,26 @@ export class RadarPanel {
     RadarVault.onChange(() => {
       this.syncTabCounts();
       if (this.isOpenState && (this.activeTab === 'tools' || this.activeTab === 'history')) {
+        this.renderDrawerBody();
+      }
+    });
+
+    CommentBank.onChange(() => {
+      this.syncTabCounts();
+      if (this.isOpenState && (this.activeTab === 'bank' || this.activeTab === 'live')) {
+        this.renderDrawerBody();
+      }
+    });
+
+    CommenterStoryViewer.onStatus(() => {
+      this.syncTabCounts();
+      if (this.isOpenState && this.activeTab === 'stories') {
+        this.renderDrawerBody();
+      }
+    });
+
+    CommenterStoryViewer.onLogChange(() => {
+      if (this.isOpenState && this.activeTab === 'stories') {
         this.renderDrawerBody();
       }
     });
@@ -354,6 +479,22 @@ export class RadarPanel {
     }
   }
 
+  /** Starts watching ALL commenters' stories for a post immediately — NO AI scan required! */
+  public static watchStoriesForMedia(media?: ExtractedMediaData | null): void {
+    const resolved = media || RadarRuntime.resolveCurrentTarget()?.media || null;
+    this.open('stories');
+    if (!resolved) return;
+    const kindPath = resolved.mediaType === 'video' ? 'reel' : 'p';
+    void CommenterStoryViewer.startForPost({
+      idOrCode: resolved.shortcode || resolved.id,
+      shortcode: resolved.shortcode,
+      postUrl: resolved.shortcode
+        ? `https://www.instagram.com/${kindPath}/${resolved.shortcode}/`
+        : location.href,
+      ownerUsername: resolved.owner?.username || 'instagram',
+    });
+  }
+
   private static mountShell(): void {
     this.host = document.createElement('div');
     this.host.id = 'socialmod-radar';
@@ -376,17 +517,32 @@ export class RadarPanel {
     this.orbBtn.append(orbRing, orbInner, this.orbBadge, orbTip);
     this.orbBtn.addEventListener('click', () => this.toggle());
 
-    // 2. Hover Manual Scan Button over <article>
-    this.hoverBtn = this.el('button', 'hover-scan hidden');
-    this.hoverBtn.type = 'button';
-    this.hoverBtn.append(this.iconSpan(SVG.radar, 'h-ico'), this.el('span', 'h-lbl'));
-    this.hoverBtn.addEventListener('click', (e) => {
+    // 2. Hover Quick Action Bar over any post / carousel / Reel: [Radar Scan] [Commenters' Stories]
+    this.hoverBar = this.el('div', 'hover-bar hidden');
+
+    this.hoverScanBtn = this.el('button', 'hover-scan');
+    this.hoverScanBtn.type = 'button';
+    this.hoverScanBtn.append(this.iconSpan(SVG.radar, 'h-ico'), this.el('span', 'h-lbl'));
+    this.hoverScanBtn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
       if (this.hoveredMedia) {
         this.scanAndOpen(this.hoveredMedia, this.hoveredArticle);
       }
     });
+
+    this.hoverStoriesBtn = this.el('button', 'hover-stories');
+    this.hoverStoriesBtn.type = 'button';
+    this.hoverStoriesBtn.append(this.iconSpan(SVG.eye, 'h-ico'), this.el('span', 'h-stories-lbl'));
+    this.hoverStoriesBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (this.hoveredMedia) {
+        this.watchStoriesForMedia(this.hoveredMedia);
+      }
+    });
+
+    this.hoverBar.append(this.hoverScanBtn, this.hoverStoriesBtn);
 
     // 3. Quick Comment Dock / Auto-Comment Countdown Card
     this.dockEl = this.el('div', 'dock hidden');
@@ -401,6 +557,15 @@ export class RadarPanel {
     brandWrap.append(pulse, brandTitle);
 
     const headActions = this.el('div', 'd-actions');
+
+    // 1-click Manual vs Auto AI scan toggle right in drawer header
+    this.aiModeBtn = this.el('button', 'chip-btn small ai-mode-btn');
+    this.aiModeBtn.type = 'button';
+    this.aiModeBtn.addEventListener('click', () => {
+      const cur = SettingsManager.get().radar;
+      void SettingsManager.set({ radar: { ...cur, autoScan: !cur.autoScan } });
+    });
+
     const scanBtn = this.el('button', 'chip-btn primary d-scan-btn');
     scanBtn.type = 'button';
     scanBtn.append(this.iconSpan(SVG.radar), this.el('span', 'd-scan-lbl'));
@@ -413,7 +578,7 @@ export class RadarPanel {
     closeBtn.type = 'button';
     closeBtn.appendChild(this.iconSpan(SVG.close));
     closeBtn.addEventListener('click', () => this.close());
-    headActions.append(scanBtn, closeBtn);
+    headActions.append(this.aiModeBtn, scanBtn, closeBtn);
     header.append(brandWrap, headActions);
 
     this.tabBar = this.el('nav', 'd-tabs');
@@ -431,7 +596,7 @@ export class RadarPanel {
       this.rootEl.addEventListener(ev, (e) => e.stopPropagation());
     }
 
-    this.rootEl.append(this.orbBtn, this.hoverBtn, this.dockEl, this.drawerEl);
+    this.rootEl.append(this.orbBtn, this.hoverBar, this.dockEl, this.drawerEl);
     this.shadow.append(style, this.rootEl);
     (document.body || document.documentElement).appendChild(this.host);
 
@@ -458,6 +623,13 @@ export class RadarPanel {
     if (scanLbl) scanLbl.textContent = c.scanNow;
     const orbTip = this.orbBtn?.querySelector('.orb-tip');
     if (orbTip) orbTip.textContent = c.brand;
+    const hsLbl = this.hoverStoriesBtn?.querySelector('.h-stories-lbl');
+    if (hsLbl) hsLbl.textContent = c.hoverStories;
+    if (this.aiModeBtn) {
+      const auto = Boolean(SettingsManager.get().radar.autoScan);
+      this.aiModeBtn.textContent = auto ? c.aiModeAuto : c.aiModeManual;
+      this.aiModeBtn.classList.toggle('auto-on', auto);
+    }
   }
 
   private static syncVisibility(): void {
@@ -469,7 +641,7 @@ export class RadarPanel {
     const show = enabled && !onStoryOrDm;
     this.orbBtn?.classList.toggle('hidden', !show);
     if (!show) {
-      this.hoverBtn?.classList.add('hidden');
+      this.hoverBar?.classList.add('hidden');
       this.dockEl?.classList.add('hidden');
     }
   }
@@ -497,7 +669,7 @@ export class RadarPanel {
         if (rafPending) return;
         const cfg = SettingsManager.get().radar;
         if (!cfg.enabled || !cfg.manualButton) {
-          this.hoverBtn?.classList.add('hidden');
+          this.hoverBar?.classList.add('hidden');
           return;
         }
         rafPending = true;
@@ -519,49 +691,62 @@ export class RadarPanel {
   }
 
   private static updateHoverChip(x: number, y: number): void {
-    if (!this.hoverBtn) return;
+    if (!this.hoverBar || !this.hoverScanBtn) return;
     const els = document.elementsFromPoint(x, y);
     if (els.some((el) => el === this.host)) return;
 
-    const article = els.find((el) => el.tagName === 'ARTICLE') as HTMLElement | undefined;
-    if (!article || article.hasAttribute('data-instamod-hidden')) {
+    let card: HTMLElement | undefined = els.find((el) => el.tagName === 'ARTICLE') as HTMLElement | undefined;
+    if (!card) {
+      const video = els.find((el) => el.tagName === 'VIDEO') as HTMLVideoElement | undefined;
+      if (video) {
+        card = MediaRegistry.findCardRoot(video) || video;
+      }
+    }
+    if (!card || card.hasAttribute('data-instamod-hidden')) {
       this.hoveredArticle = null;
       this.hoveredMedia = null;
-      this.hoverBtn.classList.add('hidden');
+      this.hoverBar.classList.add('hidden');
       return;
     }
 
-    if (article !== this.hoveredArticle) {
-      this.hoveredArticle = article;
-      this.hoveredMedia = MediaRegistry.resolveForElement(article);
+    if (card !== this.hoveredArticle) {
+      this.hoveredArticle = card;
+      this.hoveredMedia =
+        card instanceof HTMLVideoElement
+          ? MediaRegistry.resolveForVideo(card)
+          : MediaRegistry.resolveForElement(card);
     }
     if (!this.hoveredMedia) {
-      this.hoverBtn.classList.add('hidden');
+      this.hoverBar.classList.add('hidden');
       return;
     }
 
     const c = this.c();
     const key = RadarAnalyzer.canonicalKey(this.hoveredMedia);
     const ready = Boolean(RadarVault.getReport(key));
-    const lbl = this.hoverBtn.querySelector('.h-lbl');
+    const lbl = this.hoverScanBtn.querySelector('.h-lbl');
     if (lbl) lbl.textContent = ready ? c.hoverReady : c.hoverScan;
-    this.hoverBtn.classList.toggle('cached', ready);
-    this.positionHoverChip(article);
-    this.hoverBtn.classList.remove('hidden');
+    this.hoverScanBtn.classList.toggle('cached', ready);
+    const hsLbl = this.hoverStoriesBtn?.querySelector('.h-stories-lbl');
+    if (hsLbl) hsLbl.textContent = c.hoverStories;
+    this.positionHoverChip(card);
+    this.hoverBar.classList.remove('hidden');
   }
 
   private static positionHoverChip(article: HTMLElement): void {
-    if (!this.hoverBtn) return;
+    if (!this.hoverBar) return;
     const mediaBox =
-      article.querySelector<HTMLElement>('video, img[srcset], ul li img')?.closest('div') || article;
+      article instanceof HTMLVideoElement
+        ? article
+        : article.querySelector<HTMLElement>('video, img[srcset], ul li img')?.closest('div') || article;
     const r = mediaBox.getBoundingClientRect();
     if (r.width < 120 || r.height < 120 || r.bottom < 60 || r.top > window.innerHeight - 60) {
-      this.hoverBtn.classList.add('hidden');
+      this.hoverBar.classList.add('hidden');
       return;
     }
     const top = Math.max(12, r.top + 12);
-    const left = I18n.isRtl() ? Math.max(12, r.left + 12) : Math.min(window.innerWidth - 150, r.right - 138);
-    this.hoverBtn.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+    const left = I18n.isRtl() ? Math.max(12, r.left + 12) : Math.min(window.innerWidth - 245, r.right - 235);
+    this.hoverBar.style.transform = `translate3d(${Math.round(Math.max(12, left))}px, ${Math.round(top)}px, 0)`;
   }
 
   // ───────────────────────── quick comment & countdown dock ─────────────────────────
@@ -739,12 +924,16 @@ export class RadarPanel {
     if (!this.tabBar) return;
     const c = this.c();
     const toolsCount = RadarVault.getTools().length;
+    const bankCount = CommentBank.getTotalCount();
+    const storiesLive = CommenterStoryViewer.isRunning();
     const histCount = RadarVault.getReports().length;
 
     this.tabBar.replaceChildren();
     const defs: Array<[PanelTab, string]> = [
       ['live', c.tabLive],
       ['tools', `${c.tabTools}${toolsCount ? ` (${toolsCount})` : ''}`],
+      ['bank', `${c.tabBank}${bankCount ? ` (${bankCount})` : ''}`],
+      ['stories', `${c.tabStories}${storiesLive ? ' ●' : ''}`],
       ['history', `${c.tabHistory}${histCount ? ` (${histCount})` : ''}`],
     ];
 
@@ -765,10 +954,16 @@ export class RadarPanel {
     if (!this.tabBar) return;
     const c = this.c();
     const toolsBtn = this.tabBar.querySelector<HTMLElement>('[data-tab="tools"]');
+    const bankBtn = this.tabBar.querySelector<HTMLElement>('[data-tab="bank"]');
+    const storiesBtn = this.tabBar.querySelector<HTMLElement>('[data-tab="stories"]');
     const histBtn = this.tabBar.querySelector<HTMLElement>('[data-tab="history"]');
     const tc = RadarVault.getTools().length;
+    const bc = CommentBank.getTotalCount();
+    const sl = CommenterStoryViewer.isRunning();
     const hc = RadarVault.getReports().length;
     if (toolsBtn) toolsBtn.textContent = `${c.tabTools}${tc ? ` (${tc})` : ''}`;
+    if (bankBtn) bankBtn.textContent = `${c.tabBank}${bc ? ` (${bc})` : ''}`;
+    if (storiesBtn) storiesBtn.textContent = `${c.tabStories}${sl ? ' ●' : ''}`;
     if (histBtn) histBtn.textContent = `${c.tabHistory}${hc ? ` (${hc})` : ''}`;
   }
 
@@ -778,6 +973,14 @@ export class RadarPanel {
 
     if (this.activeTab === 'tools') {
       this.renderToolsTab(this.drawerBody);
+      return;
+    }
+    if (this.activeTab === 'bank') {
+      this.renderBankTab(this.drawerBody);
+      return;
+    }
+    if (this.activeTab === 'stories') {
+      this.renderStoriesTab(this.drawerBody);
       return;
     }
     if (this.activeTab === 'history') {
@@ -876,6 +1079,92 @@ export class RadarPanel {
       if (m.shares !== undefined) mGrid.appendChild(this.el('span', 'm-chip', `${compactNum(m.shares)} ${c.shares}`));
       if (mGrid.childElementCount > 0) hero.appendChild(mGrid);
     }
+
+    // Context Niche switcher + AI provider pill + 1-click Harvest & Commenters Stories actions
+    const isAr = I18n.isRtl();
+    const curNicheId = rep.nicheId || 'general';
+    const nicheRow = this.el('div', 'niche-strip');
+    nicheRow.appendChild(this.el('span', 'sub-lbl', c.nicheLabel));
+    const nicheSel = this.el('select', 'niche-select');
+    for (const n of CommentBank.getNiches()) {
+      const opt = document.createElement('option');
+      opt.value = n.id;
+      opt.textContent = `${n.emoji} ${isAr ? n.labelAr : n.labelEn}`;
+      if (n.id === curNicheId) opt.selected = true;
+      nicheSel.appendChild(opt);
+    }
+    nicheSel.addEventListener('change', async () => {
+      const next = await RadarRuntime.changeReportNiche(rep, nicheSel.value);
+      this.bankNicheId = next.nicheId || 'general';
+      this.renderDrawerBody(next);
+    });
+    nicheRow.appendChild(nicheSel);
+
+    if (rep.trainedExamplesUsed && rep.trainedExamplesUsed > 0) {
+      nicheRow.appendChild(
+        this.el('span', 'pill-tag trained', `${c.trainedBadge} ${rep.trainedExamplesUsed}`)
+      );
+    }
+    if (rep.via) {
+      nicheRow.appendChild(this.el('span', 'pill-tag subtle', rep.via));
+    }
+    hero.appendChild(nicheRow);
+
+    const quickRow = this.el('div', 'hero-actions');
+    const harvestBtn = this.el(
+      'button',
+      'chip-btn small',
+      this.harvestBusyKey === rep.key ? c.harvestBusy : `⬇ ${c.harvestBtn}`
+    );
+    harvestBtn.type = 'button';
+    harvestBtn.disabled = this.harvestBusyKey === rep.key;
+    harvestBtn.addEventListener('click', async () => {
+      this.harvestBusyKey = rep.key;
+      this.harvestFeedback = null;
+      this.renderDrawerBody(rep);
+      const res = await RadarRuntime.harvestPostComments(rep, nicheSel.value, 3, 75);
+      this.harvestBusyKey = '';
+      if (res.ok) {
+        this.harvestFeedback = {
+          key: rep.key,
+          msg:
+            res.added > 0
+              ? `${c.harvestDone} +${res.added} (${res.totalInNiche})`
+              : `${c.harvestNone} (${res.totalInNiche})`,
+        };
+      } else {
+        this.harvestFeedback = { key: rep.key, msg: res.error || 'Error', error: true };
+      }
+      this.renderDrawerBody();
+    });
+
+    const storiesBtn = this.el('button', 'chip-btn small accent-chip', `👁 ${c.watchStoriesBtn}`);
+    storiesBtn.type = 'button';
+    storiesBtn.addEventListener('click', () => {
+      this.activeTab = 'stories';
+      this.renderTabs();
+      void CommenterStoryViewer.startForPost({
+        idOrCode: rep.shortcode || rep.mediaId,
+        shortcode: rep.shortcode,
+        postUrl: rep.postUrl,
+        ownerUsername: rep.ownerUsername,
+      });
+      this.renderDrawerBody();
+    });
+
+    quickRow.append(harvestBtn, storiesBtn);
+    hero.appendChild(quickRow);
+
+    if (this.harvestFeedback && this.harvestFeedback.key === rep.key) {
+      hero.appendChild(
+        this.el(
+          'div',
+          `fb-msg${this.harvestFeedback.error ? ' err' : ' ok'}`,
+          this.harvestFeedback.msg
+        )
+      );
+    }
+
     container.appendChild(hero);
 
     // 2. Visual & Content Breakdown
@@ -1081,8 +1370,9 @@ export class RadarPanel {
       this.renderDrawerBody(rep);
       try {
         const lang = SettingsManager.get().language === 'en' ? 'en' : 'ar';
-        const fresh = await RadarAnalyzer.regenerateComments(rep, this.selectedStyle, lang);
-        rep.comments = fresh;
+        const fresh = await RadarAnalyzer.regenerateComments(rep, this.selectedStyle, lang, rep.nicheId);
+        rep.comments = fresh.comments;
+        rep.trainedExamplesUsed = fresh.trainedExamplesUsed;
         await RadarVault.saveReport(rep);
         const picked = RadarRuntime.pickCommentForStyle(rep, this.selectedStyle);
         this.draftByPost.set(rep.key, picked);
@@ -1129,13 +1419,51 @@ export class RadarPanel {
       });
     });
 
-    actRow.append(postBtn, copyBtn);
+    const saveBankBtn = this.el('button', 'chip-btn', c.saveToBankBtn);
+    saveBankBtn.type = 'button';
+    saveBankBtn.addEventListener('click', async () => {
+      const txt = box.value.trim();
+      if (!txt) return;
+      await CommentBank.addManualComment(rep.nicheId || 'general', txt);
+      saveBankBtn.textContent = c.savedToBank;
+      setTimeout(() => {
+        saveBankBtn.textContent = c.saveToBankBtn;
+      }, 1500);
+    });
+
+    actRow.append(postBtn, copyBtn, saveBankBtn);
     sec.appendChild(actRow);
 
     if (this.commentFeedback && this.commentFeedback.key === rep.key) {
       const fb = this.el('div', `fb-msg${this.commentFeedback.error ? ' err' : ' ok'}`, this.commentFeedback.msg);
       sec.appendChild(fb);
     }
+
+    // Direct picker from Trained Comment Bank for this exact niche
+    const nicheId = rep.nicheId || 'general';
+    const bankSamples = CommentBank.getTrainingSamples(nicheId, 6);
+    const bankTray = this.el('div', 'bank-tray');
+    bankTray.appendChild(this.el('div', 'sub-lbl', c.bankQuickTitle));
+    if (bankSamples.length === 0) {
+      bankTray.appendChild(this.el('div', 'muted-txt small-txt', c.bankQuickEmpty));
+    } else {
+      const chipWrap = this.el('div', 'bank-chips');
+      for (const sample of bankSamples) {
+        const ch = this.el('button', `bank-chip${sample.pinned ? ' pinned' : ''}`);
+        ch.type = 'button';
+        ch.dir = 'auto';
+        ch.textContent = sample.pinned ? `★ ${sample.text}` : sample.text;
+        ch.title = sample.text;
+        ch.addEventListener('click', () => {
+          this.draftByPost.set(rep.key, sample.text);
+          box.value = sample.text;
+          box.focus();
+        });
+        chipWrap.appendChild(ch);
+      }
+      bankTray.appendChild(chipWrap);
+    }
+    sec.appendChild(bankTray);
 
     return sec;
   }
@@ -1360,6 +1688,447 @@ export class RadarPanel {
       container.appendChild(cList);
     }
   }
+
+  // ───────────────────────── TAB 3: COMMENT TRAINING BANK ─────────────────────────
+
+  private static renderBankTab(container: HTMLElement): void {
+    const c = this.c();
+    const isAr = I18n.isRtl();
+    const counts = CommentBank.getCounts();
+    const niches = CommentBank.getNiches();
+
+    if (!niches.some((n) => n.id === this.bankNicheId)) {
+      this.bankNicheId = 'comedy';
+    }
+
+    // Search + Export/Import bar
+    const controls = this.el('div', 'vault-controls');
+    const topBar = this.el('div', 'search-wrap');
+    const searchInput = this.el('input', 'vault-search');
+    searchInput.type = 'search';
+    searchInput.dir = 'auto';
+    searchInput.placeholder = c.bankSearch;
+    searchInput.value = this.bankQuery;
+
+    const expBtn = this.el('button', 'chip-btn small', c.bankExport);
+    expBtn.type = 'button';
+    expBtn.addEventListener('click', () => {
+      const blob = new Blob([CommentBank.exportJson()], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `socialmod_comment_bank_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    });
+
+    const impInput = document.createElement('input');
+    impInput.type = 'file';
+    impInput.accept = 'application/json,.json';
+    impInput.style.display = 'none';
+    impInput.addEventListener('change', async () => {
+      const f = impInput.files?.[0];
+      impInput.value = '';
+      if (!f) return;
+      try {
+        await CommentBank.importJson(await f.text());
+        this.renderDrawerBody();
+      } catch {
+        // Ignore malformed file
+      }
+    });
+    const impBtn = this.el('button', 'chip-btn small', c.bankImport);
+    impBtn.type = 'button';
+    impBtn.addEventListener('click', () => impInput.click());
+
+    topBar.append(searchInput, expBtn, impBtn, impInput);
+    controls.appendChild(topBar);
+
+    // Niche filter pills + New custom niche button
+    const nichePills = this.el('div', 'tone-row');
+    for (const n of niches) {
+      const cnt = counts[n.id] || 0;
+      const lbl = `${n.emoji} ${isAr ? n.labelAr : n.labelEn}${cnt ? ` (${cnt})` : ''}`;
+      const pill = this.el('button', `tone-pill${this.bankNicheId === n.id ? ' on' : ''}`, lbl);
+      pill.type = 'button';
+      pill.addEventListener('click', () => {
+        this.bankNicheId = n.id;
+        this.renderDrawerBody();
+      });
+      nichePills.appendChild(pill);
+    }
+
+    const newNicheBtn = this.el('button', 'tone-pill regen', c.bankNewNiche);
+    newNicheBtn.type = 'button';
+    newNicheBtn.addEventListener('click', () => {
+      this.showNewNicheForm = !this.showNewNicheForm;
+      this.renderDrawerBody();
+    });
+    nichePills.appendChild(newNicheBtn);
+    controls.appendChild(nichePills);
+
+    if (this.showNewNicheForm) {
+      const form = this.el('div', 'card compact-card');
+      const nameIn = this.el('input', 'dk-input');
+      nameIn.type = 'text';
+      nameIn.dir = 'auto';
+      nameIn.placeholder = c.bankNicheNamePh;
+      const kwIn = this.el('input', 'dk-input');
+      kwIn.type = 'text';
+      kwIn.dir = 'auto';
+      kwIn.placeholder = c.bankNicheKwPh;
+      const createBtn = this.el('button', 'chip-btn primary small', c.bankCreateNiche);
+      createBtn.type = 'button';
+      createBtn.addEventListener('click', async () => {
+        const name = nameIn.value.trim();
+        if (!name) return;
+        const created = await CommentBank.createCustomNiche(name, name, kwIn.value);
+        this.bankNicheId = created.id;
+        this.showNewNicheForm = false;
+        this.renderDrawerBody();
+      });
+      form.append(nameIn, kwIn, createBtn);
+      controls.appendChild(form);
+    }
+
+    // Manual golden training comment input
+    const addRow = this.el('div', 'search-wrap');
+    const addInput = this.el('input', 'vault-search');
+    addInput.type = 'text';
+    addInput.dir = 'auto';
+    addInput.placeholder = c.bankAddPlaceholder;
+    const addBtn = this.el('button', 'chip-btn primary small', c.bankAddBtn);
+    addBtn.type = 'button';
+    const submitManual = async () => {
+      const val = addInput.value.trim();
+      if (!val) return;
+      await CommentBank.addManualComment(this.bankNicheId, val);
+      addInput.value = '';
+      this.renderDrawerBody();
+    };
+    addBtn.addEventListener('click', () => void submitManual());
+    addInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void submitManual();
+      }
+    });
+    addRow.append(addInput, addBtn);
+    controls.appendChild(addRow);
+    container.appendChild(controls);
+
+    // Niche header + Clear button
+    const curNiche = CommentBank.getNiche(this.bankNicheId);
+    const items = CommentBank.getByNiche(this.bankNicheId);
+    const headRow = this.el('div', 'sec-head-row');
+    headRow.appendChild(
+      this.el(
+        'h4',
+        'sec-title',
+        `${curNiche.emoji} ${isAr ? curNiche.labelAr : curNiche.labelEn} (${items.length})`
+      )
+    );
+    const rightBtns = this.el('div', 'badge-row');
+    if (curNiche.custom) {
+      const delNiche = this.el('button', 'chip-btn small danger', '✕');
+      delNiche.type = 'button';
+      delNiche.addEventListener('click', async () => {
+        await CommentBank.deleteCustomNiche(curNiche.id);
+        this.bankNicheId = 'comedy';
+        this.renderDrawerBody();
+      });
+      rightBtns.appendChild(delNiche);
+    }
+    if (items.length > 0) {
+      const clr = this.el('button', 'chip-btn small', c.bankClearNiche);
+      clr.type = 'button';
+      clr.addEventListener('click', async () => {
+        await CommentBank.clearNiche(this.bankNicheId);
+        this.renderDrawerBody();
+      });
+      rightBtns.appendChild(clr);
+    }
+    headRow.appendChild(rightBtns);
+    container.appendChild(headRow);
+
+    const listEl = this.el('div', 'vault-list');
+    container.appendChild(listEl);
+
+    const paint = () => {
+      listEl.replaceChildren();
+      const q = this.bankQuery.trim().toLowerCase();
+      const filtered = q
+        ? items.filter((x) => x.text.toLowerCase().includes(q) || (x.author || '').toLowerCase().includes(q))
+        : items;
+
+      if (!filtered.length) {
+        listEl.appendChild(this.el('div', 'empty-card', c.bankEmpty));
+        return;
+      }
+
+      for (const entry of filtered.slice(0, 80)) {
+        const card = this.el('div', `bank-item${entry.pinned ? ' pinned' : ''}`);
+        const txt = this.el('div', 'bank-txt', entry.text);
+        txt.dir = 'auto';
+
+        const meta = this.el('div', 'bank-meta');
+        const info = this.el('div', 'badge-row');
+        if (entry.likeCount > 0) info.appendChild(this.el('span', 'm-chip', `♥ ${compactNum(entry.likeCount)}`));
+        if (entry.source === 'manual') info.appendChild(this.el('span', 'pill-tag trained', c.bankManualTag));
+        if (entry.author) info.appendChild(this.el('span', 'muted-txt small-txt', `@${entry.author}`));
+
+        const acts = this.el('div', 'badge-row');
+        const pinBtn = this.el('button', `mini-icon-btn${entry.pinned ? ' starred' : ''}`);
+        pinBtn.type = 'button';
+        pinBtn.appendChild(this.iconSpan(entry.pinned ? SVG.star : SVG.starLine));
+        pinBtn.addEventListener('click', async () => {
+          await CommentBank.togglePin(entry.id);
+          this.renderDrawerBody();
+        });
+
+        const cpBtn = this.el('button', 'mini-icon-btn');
+        cpBtn.type = 'button';
+        cpBtn.appendChild(this.iconSpan(SVG.copy));
+        cpBtn.addEventListener('click', () => {
+          navigator.clipboard?.writeText(entry.text).catch(() => {});
+        });
+
+        const delBtn = this.el('button', 'mini-icon-btn danger');
+        delBtn.type = 'button';
+        delBtn.appendChild(this.iconSpan(SVG.trash));
+        delBtn.addEventListener('click', async () => {
+          await CommentBank.deleteComment(entry.id);
+          this.renderDrawerBody();
+        });
+
+        acts.append(pinBtn, cpBtn, delBtn);
+        meta.append(info, acts);
+        card.append(txt, meta);
+        listEl.appendChild(card);
+      }
+    };
+
+    searchInput.addEventListener('input', () => {
+      this.bankQuery = searchInput.value;
+      paint();
+    });
+    paint();
+  }
+
+  // ───────────────────────── TAB 4: COMMENTERS STORY VIEWER ─────────────────────────
+
+  private static renderStoriesTab(container: HTMLElement): void {
+    const c = this.c();
+    const st: StoryViewerStatus = CommenterStoryViewer.getStatus();
+    const running = CommenterStoryViewer.isRunning();
+    const currentDelay = Math.max(0, Math.min(60, SettingsManager.get().radar?.storyDelaySeconds ?? 2));
+
+    // Intro + Current Focused Post Target Card (NO AI scan required!)
+    const card = this.el('section', 'card');
+    card.append(this.el('h4', 'sec-title', c.storiesTitle), this.el('p', 'summary-txt', c.storiesSub));
+
+    // ALWAYS prioritize the currently visible Instagram post right on screen first!
+    const liveTarget = RadarRuntime.resolveCurrentTarget();
+    const focused = RadarRuntime.getStatus().focusedMedia;
+    const activeRep = RadarRuntime.getStatus().activeReport;
+    const resolvedTarget = liveTarget
+      ? {
+          idOrCode: liveTarget.media.shortcode || liveTarget.media.id,
+          shortcode: liveTarget.media.shortcode,
+          postUrl: liveTarget.media.shortcode
+            ? `https://www.instagram.com/${liveTarget.media.mediaType === 'video' ? 'reel' : 'p'}/${liveTarget.media.shortcode}/`
+            : location.href,
+          ownerUsername: liveTarget.media.owner?.username || 'instagram',
+        }
+      : focused
+        ? {
+            idOrCode: focused.idOrCode,
+            shortcode: focused.shortcode,
+            postUrl: focused.postUrl,
+            ownerUsername: focused.ownerUsername,
+          }
+        : activeRep
+          ? {
+              idOrCode: activeRep.shortcode || activeRep.mediaId,
+              shortcode: activeRep.shortcode,
+              postUrl: activeRep.postUrl,
+              ownerUsername: activeRep.ownerUsername,
+            }
+          : null;
+
+    const targetBox = this.el('div', 'sub-block');
+    const targetHead = this.el('div', 'sec-head-row');
+    targetHead.appendChild(this.el('span', 'sub-lbl', c.storiesTargetLbl));
+    const refreshTargetBtn = this.el('button', 'mini-icon-btn');
+    refreshTargetBtn.type = 'button';
+    refreshTargetBtn.title = c.storiesRefreshTarget;
+    refreshTargetBtn.appendChild(this.iconSpan(SVG.refresh));
+    refreshTargetBtn.addEventListener('click', () => this.renderDrawerBody());
+    targetHead.appendChild(refreshTargetBtn);
+    targetBox.append(
+      targetHead,
+      this.el(
+        'div',
+        'target-line',
+        resolvedTarget
+          ? `@${resolvedTarget.ownerUsername}${resolvedTarget.shortcode ? ` · ${resolvedTarget.shortcode}` : ''}`
+          : c.storiesNoTarget
+      )
+    );
+    card.appendChild(targetBox);
+
+    // Exact User-Controlled Delay in Seconds (presets + custom numeric input, live-editable!)
+    const delayBlock = this.el('div', 'sub-block');
+    delayBlock.appendChild(this.el('span', 'sub-lbl', c.storiesDelayLbl));
+
+    const delayRow = this.el('div', 'delay-row');
+    const delayInput = this.el('input', 'delay-input');
+    delayInput.type = 'number';
+    delayInput.min = '0';
+    delayInput.max = '60';
+    delayInput.step = '0.5';
+    delayInput.dir = 'ltr';
+    delayInput.value = String(currentDelay);
+
+    const saveDelay = (val: number) => {
+      const clamped = Math.max(0, Math.min(60, Math.round(val * 10) / 10));
+      delayInput.value = String(clamped);
+      void SettingsManager.set({
+        radar: { ...SettingsManager.get().radar, storyDelaySeconds: clamped },
+      });
+    };
+
+    delayInput.addEventListener('change', () => {
+      const n = Number(delayInput.value);
+      saveDelay(Number.isFinite(n) ? n : 2);
+    });
+
+    const unit = this.el('span', 'muted-txt small-txt', c.storiesDelayUnit);
+    const presetRow = this.el('div', 'tone-row compact');
+    for (const sec of [0.5, 1, 2, 3, 5, 10]) {
+      const p = this.el('button', `tone-pill${currentDelay === sec ? ' on' : ''}`, `${sec}s`);
+      p.type = 'button';
+      p.addEventListener('click', () => saveDelay(sec));
+      presetRow.appendChild(p);
+    }
+    delayRow.append(delayInput, unit);
+    delayBlock.append(delayRow, presetRow);
+    card.appendChild(delayBlock);
+
+    // Controls (Start Unlimited / Pause / Resume / Stop)
+    const ctrlRow = this.el('div', 'comment-actions');
+    if (!running) {
+      const startBtn = this.el('button', 'cta-btn', `👁 ${c.storiesStart}`);
+      startBtn.type = 'button';
+      startBtn.disabled = !resolvedTarget;
+      startBtn.addEventListener('click', () => {
+        if (!resolvedTarget) return;
+        const sec = Number(delayInput.value);
+        const delaySeconds = Number.isFinite(sec) ? Math.max(0, Math.min(60, sec)) : currentDelay;
+        void CommenterStoryViewer.startForPost({ ...resolvedTarget, delaySeconds });
+      });
+      ctrlRow.appendChild(startBtn);
+    } else {
+      const pauseBtn = this.el(
+        'button',
+        'chip-btn primary',
+        st.phase === 'paused' ? c.storiesResume : c.storiesPause
+      );
+      pauseBtn.type = 'button';
+      pauseBtn.addEventListener('click', () => {
+        if (st.phase === 'paused') CommenterStoryViewer.resume();
+        else CommenterStoryViewer.pause();
+      });
+      const stopBtn = this.el('button', 'chip-btn danger', c.storiesStop);
+      stopBtn.type = 'button';
+      stopBtn.addEventListener('click', () => CommenterStoryViewer.stop());
+      ctrlRow.append(pauseBtn, stopBtn);
+    }
+    card.appendChild(ctrlRow);
+    container.appendChild(card);
+
+    // Live Progress / Status Card
+    if (st.phase !== 'idle') {
+      const progCard = this.el('section', 'card');
+      if (st.targetLabel) {
+        progCard.appendChild(this.el('div', 'sub-lbl', st.targetLabel));
+      }
+      if (st.error) {
+        progCard.appendChild(this.el('div', 'err-banner', st.error));
+      } else if (st.message) {
+        const msgBox = this.el('div', `state-banner${running ? ' scanning' : ''}`);
+        if (running && st.phase !== 'paused') msgBox.appendChild(this.el('span', 'spinner'));
+        msgBox.appendChild(this.el('span', '', st.message));
+        progCard.appendChild(msgBox);
+      }
+
+      if (st.currentUser) {
+        const cur = this.el('div', 'story-cur');
+        cur.append(
+          this.el('b', '', `@${st.currentUser.username}`),
+          this.el('span', 'pill-tag', `${c.storiesSlideOf} ${st.currentUser.slideIndex} / ${st.currentUser.slideTotal}`)
+        );
+        progCard.appendChild(cur);
+      }
+
+      if (st.totalSlides > 0) {
+        const pct = Math.min(1, st.slidesViewed / st.totalSlides);
+        const barWrap = this.el('div', 'dk-bar');
+        const fill = this.el('div', 'dk-bar-fill');
+        fill.style.transform = `scaleX(${pct.toFixed(3)})`;
+        barWrap.appendChild(fill);
+        progCard.appendChild(barWrap);
+      }
+
+      const statsRow = this.el('div', 'metrics-row');
+      statsRow.append(
+        this.el('span', 'm-chip', `${st.commentersFound} ${c.storiesFound}`),
+        this.el('span', 'm-chip accent', `${st.activeAccounts} ${c.storiesActive}`),
+        this.el('span', 'm-chip accent', `${st.slidesViewed}/${st.totalSlides || 0} ${c.storiesViewed}`)
+      );
+      progCard.appendChild(statsRow);
+
+      if (st.ghostBypassed) {
+        progCard.appendChild(this.el('div', 'skip-note', c.storiesGhostNote));
+      }
+      container.appendChild(progCard);
+    }
+
+    // Recent Viewed Stories Log
+    const log = CommenterStoryViewer.getLog();
+    const logHead = this.el('div', 'sec-head-row');
+    logHead.appendChild(this.el('h4', 'sec-title', `${c.storiesLogTitle} (${log.length})`));
+    if (log.length > 0) {
+      const clr = this.el('button', 'chip-btn small', c.clearHistory);
+      clr.type = 'button';
+      clr.addEventListener('click', async () => {
+        await CommenterStoryViewer.clearLog();
+        this.renderDrawerBody();
+      });
+      logHead.appendChild(clr);
+    }
+    container.appendChild(logHead);
+
+    if (!log.length) {
+      container.appendChild(this.el('div', 'empty-card', c.storiesEmptyLog));
+    } else {
+      const logList = this.el('div', 'hist-list');
+      for (const entry of log.slice(0, 40)) {
+        const row = this.el('div', 'hist-item static');
+        const top = this.el('div', 'hist-top');
+        const a = this.el('a', 'author-pill', `@${entry.username}`);
+        a.href = `https://www.instagram.com/${encodeURIComponent(entry.username)}/`;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        const pill = this.el('span', 'pill-tag trained', `${entry.slidesViewed} ${c.storiesSlidesWord}`);
+        top.append(a, pill);
+        const dt = new Date(entry.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        row.append(top, this.el('div', 'muted-txt small-txt', dt));
+        logList.appendChild(row);
+      }
+      container.appendChild(logList);
+    }
+  }
 }
 
 const RADAR_CSS = `
@@ -1474,33 +2243,44 @@ const RADAR_CSS = `
     transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
   }
 
-  /* 2. Hover Manual Scan Chip on Feed/Modal Posts */
-  .hover-scan {
+  /* 2. Hover Quick Action Bar on Feed/Modal/Reels Posts (Radar Scan + Instant Commenters' Stories) */
+  .hover-bar {
     position: fixed;
     left: 0;
     top: 0;
     z-index: 2147483641;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 32px;
-    padding: 0 12px;
+    gap: 5px;
+    pointer-events: auto;
+  }
+  .hover-scan, .hover-stories {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 11px;
     border-radius: 999px;
     border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(16, 16, 22, 0.84);
+    background: rgba(16, 16, 22, 0.86);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     color: #f4f4f7;
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 600;
     box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
     pointer-events: auto;
+    white-space: nowrap;
+  }
+  .hover-stories {
+    border-color: rgba(139, 123, 255, 0.42);
+    color: #ddd6fe;
   }
   .hover-scan.cached {
     border-color: rgba(34, 197, 139, 0.45);
     color: #6ee7b7;
   }
-  .hover-scan .h-ico svg { width: 14px; height: 14px; color: #b794ff; }
+  .hover-scan .h-ico svg, .hover-stories .h-ico svg { width: 14px; height: 14px; color: #b794ff; }
 
   /* 3. Quick Comment & Countdown Dock */
   .dock {
@@ -1604,13 +2384,16 @@ const RADAR_CSS = `
   }
 
   .d-tabs {
-    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    display: flex; align-items: center; gap: 3px;
+    overflow-x: auto; scrollbar-width: none;
     margin: 10px 14px 0; padding: 4px; border-radius: 12px;
     background: rgba(255, 255, 255, 0.05);
   }
+  .d-tabs::-webkit-scrollbar { display: none; }
   .d-tab {
-    border: none; background: transparent; padding: 7px 8px;
-    border-radius: 9px; font-size: 12.5px; font-weight: 600; color: #a1a1aa;
+    flex: 1 0 auto;
+    border: none; background: transparent; padding: 6px 7px;
+    border-radius: 9px; font-size: 11.5px; font-weight: 600; color: #a1a1aa;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .d-tab.on { background: #f4f4f7; color: #111115; }
@@ -1827,6 +2610,77 @@ const RADAR_CSS = `
     color: #93c5fd; font-size: 12px; text-decoration: none;
   }
   .src-link span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Niche strip, Comment Training Bank & Story Viewer */
+  .niche-strip {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    padding-top: 4px; border-top: 1px solid rgba(255, 255, 255, 0.07);
+  }
+  .niche-select {
+    padding: 4px 8px; border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.07); color: #f4f4f7;
+    font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }
+  .niche-select option { background: #16161d; color: #f4f4f7; }
+  .pill-tag.trained { color: #fcd34d; background: rgba(245, 158, 11, 0.16); }
+  .hero-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .hero-actions .chip-btn { flex: 1 1 140px; justify-content: center; }
+  .accent-chip {
+    background: rgba(123, 97, 255, 0.18) !important;
+    border-color: rgba(139, 123, 255, 0.36) !important;
+    color: #ddd6fe !important;
+  }
+  .bank-tray {
+    display: flex; flex-direction: column; gap: 6px;
+    padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.07);
+  }
+  .bank-chips { display: flex; flex-direction: column; gap: 5px; }
+  .bank-chip {
+    text-align: start; padding: 6px 9px; border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.04); color: #d4d4dd;
+    font-size: 12px; line-height: 1.4;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .bank-chip.pinned { border-color: rgba(245, 158, 11, 0.35); color: #fef3c7; }
+  @media (hover: hover) and (pointer: fine) {
+    .bank-chip:hover { background: rgba(123, 97, 255, 0.16); border-color: rgba(139, 123, 255, 0.35); color: #fff; }
+  }
+  .bank-item {
+    padding: 9px 11px; border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .bank-item.pinned { border-color: rgba(245, 158, 11, 0.36); background: rgba(245, 158, 11, 0.06); }
+  .bank-txt { font-size: 13px; line-height: 1.48; color: #f4f4f7; word-break: break-word; }
+  .bank-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .compact-card { gap: 6px; padding: 10px; }
+  .small-txt { font-size: 11px; }
+  .target-line {
+    padding: 7px 10px; border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06); color: #f4f4f7;
+    font-size: 12.5px; font-weight: 600; direction: ltr; text-align: start;
+  }
+  .story-cur {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 10px; border-radius: 10px;
+    background: rgba(34, 197, 139, 0.12); border: 1px solid rgba(34, 197, 139, 0.28);
+    font-size: 12.5px; color: #d1fae5;
+  }
+  .chip-btn.danger { color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.12); }
+  .ai-mode-btn.auto-on {
+    background: rgba(34, 197, 139, 0.18);
+    border-color: rgba(34, 197, 139, 0.45);
+    color: #6ee7b7;
+  }
+  .delay-row { display: flex; align-items: center; gap: 8px; }
+  .delay-input {
+    width: 82px; padding: 6px 9px; border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.07); color: #f4f4f7;
+    font: inherit; font-size: 13px; font-weight: 700; text-align: center;
+  }
 
   @media (prefers-reduced-motion: reduce) {
     .drawer, button, .orb-tip, .radar-orb.scanning .orb-ring {

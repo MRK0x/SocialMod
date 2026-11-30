@@ -38,6 +38,50 @@ export interface UserRef {
   verified?: boolean;
 }
 
+export interface IgCommentItem {
+  id: string;
+  text: string;
+  likeCount: number;
+  createdAt: number;
+  user: {
+    id: string;
+    username: string;
+    fullName?: string;
+    picUrl?: string;
+    isPrivate?: boolean;
+    isVerified?: boolean;
+    latestReelMedia?: number;
+  };
+}
+
+export interface IgStorySlide {
+  /** Composite id e.g. "34567_12345" */
+  id: string;
+  /** Numeric media pk */
+  pk: string;
+  /** Unix seconds */
+  takenAt: number;
+  mediaType: number;
+  isSeen: boolean;
+}
+
+export interface IgUserStoryReel {
+  ownerId: string;
+  reelId: string;
+  username: string;
+  fullName?: string;
+  picUrl?: string;
+  seenWatermark: number;
+  slides: IgStorySlide[];
+}
+
+export interface StorySeenMeta {
+  docId: string;
+  friendly: string;
+  varKeys?: string[];
+  capturedAt?: number;
+}
+
 export interface PlaceRef {
   /** Facebook place id: what story stickers and post locations expect */
   id: string;
@@ -755,11 +799,7 @@ export class IgWeb {
     const r = await this.post(`/api/v1/web/comments/${encodeURIComponent(pk)}/add/`, {
       comment_text: trimmed,
     });
-    if (
-      r.status === 429 ||
-      r.json?.spam === true ||
-      /feedback_required|challenge_required|checkpoint_required|try again later|action was blocked|restrict/i.test(r.raw)
-    ) {
+    if (this.isRateLimitPayload(r.status, r.json, r.raw)) {
       throw new IgRateLimitError(
         this.message(r.json, r.status, r.raw) || 'Instagram temporarily restricted commenting.',
         r.status,
@@ -772,6 +812,758 @@ export class IgWeb {
       text: String(ok?.text || ok?.comment?.text || trimmed),
       createdAt: Number(ok?.created_time || ok?.comment?.created_at || Math.floor(Date.now() / 1000)),
     };
+  }
+
+  /**
+   * Detects real Instagram rate-limits / challenges without false-matching normal
+   * HTTP 200 payload fields such as `"is_restricted": false` or `"age_restriction"`.
+   */
+  private static isRateLimitPayload(status: number, json: any, raw: string): boolean {
+    if (status === 429) return true;
+    if (json?.spam === true || json?.require_login === true) return true;
+    if (json?.checkpoint_url || json?.challenge_url || json?.feedback_required === true) return true;
+
+    const failed =
+      status >= 400 ||
+      json?.status === 'fail' ||
+      (Array.isArray(json?.errors) && json.errors.length > 0);
+    if (!failed) return false;
+
+    const errText = [
+      json?.message,
+      json?.feedback_message,
+      json?.feedback_title,
+      json?.error_type,
+      json?.error?.message,
+      json?.errors?.[0]?.message,
+      status >= 400 && !json ? raw : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    return /feedback_required|challenge_required|checkpoint_required|rate[ _-]?limit|please wait a few minutes|try again later|action was blocked|we restrict certain activity/i.test(
+      errText
+    );
+  }
+
+  private static pushRawComment(
+    c: any,
+    out: IgCommentItem[],
+    seen: Set<string>,
+    maxComments: number
+  ): void {
+    if (!c || typeof c !== 'object' || out.length >= maxComments) return;
+    const cid = String(c.pk || c.id || '');
+    const text = typeof c.text === 'string' ? c.text.trim() : '';
+    const u = c.user;
+    if (cid && !seen.has(cid) && u?.username) {
+      seen.add(cid);
+      out.push({
+        id: cid,
+        text,
+        likeCount: Number(c.comment_like_count) || 0,
+        createdAt: Number(c.created_at_utc || c.created_at || 0),
+        user: {
+          id: String(u.pk || u.id || ''),
+          username: String(u.username),
+          fullName: u.full_name ? String(u.full_name) : undefined,
+          picUrl: u.profile_pic_url ? String(u.profile_pic_url) : undefined,
+          isPrivate: Boolean(u.is_private),
+          isVerified: Boolean(u.is_verified),
+          latestReelMedia: Number(u.latest_reel_media) || undefined,
+        },
+      });
+    }
+    // Always capture inline reply commenters too (zero extra requests)
+    const previews: any[] = Array.isArray(c.preview_child_comments)
+      ? c.preview_child_comments
+      : Array.isArray(c.child_comments)
+        ? c.child_comments
+        : [];
+    for (const child of previews) {
+      if (out.length >= maxComments) break;
+      this.pushRawComment(child, out, seen, maxComments);
+    }
+  }
+
+  /**
+   * Fetches paginated real comments for a post or Reel.
+   * Handles BOTH `next_min_id` (with `has_more_headload_comments`) and `next_max_id`
+   * pagination cursors, plus optional threaded replies (`includeReplies: true`).
+   * Pass `maxPages: 0` or `maxComments: 0` to pull ALL available comments.
+   */
+  public static async getComments(
+    idOrCode: string,
+    opts: {
+      maxPages?: number;
+      maxComments?: number;
+      pageDelayMs?: number;
+      includeReplies?: boolean;
+      onPage?: (count: number, page: number) => void;
+      shouldCancel?: () => boolean;
+    } = {}
+  ): Promise<IgCommentItem[]> {
+    const pk = this.resolvePk(idOrCode);
+    const unlimitedPages = opts.maxPages === 0 || opts.maxPages === Infinity;
+    const unlimitedComments = opts.maxComments === 0 || opts.maxComments === Infinity;
+    const maxPages = unlimitedPages ? 500 : Math.max(1, opts.maxPages ?? 2);
+    const maxComments = unlimitedComments ? 100_000 : Math.max(10, opts.maxComments ?? 60);
+    const pageDelayMs = Math.max(0, opts.pageDelayMs ?? 180);
+
+    const out: IgCommentItem[] = [];
+    const seen = new Set<string>();
+    const seenCursors = new Set<string>();
+    const parentsWithMoreReplies: string[] = [];
+    let cursorParam: 'min_id' | 'max_id' | null = null;
+    let cursorVal = '';
+
+    for (let page = 0; page < maxPages && out.length < maxComments; page++) {
+      if (opts.shouldCancel?.()) break;
+      const params: Record<string, string> = {
+        can_support_threading: 'true',
+        permalink_enabled: 'false',
+      };
+      if (cursorParam && cursorVal) {
+        params[cursorParam] = cursorVal;
+      }
+
+      const qs = new URLSearchParams(params).toString();
+      const res = await fetch(`/api/v1/media/${encodeURIComponent(pk)}/comments/?${qs}`, {
+        credentials: 'include',
+        headers: this.headers(),
+      });
+      const raw = await res.text();
+      const json = this.parse(raw);
+
+      if (this.isRateLimitPayload(res.status, json, raw)) {
+        throw new IgRateLimitError(
+          this.message(json, res.status, raw) || 'Instagram temporarily rate-limited comments loading.',
+          res.status,
+          raw
+        );
+      }
+      if (!res.ok || json?.status === 'fail') {
+        throw new IgError(this.message(json, res.status, raw), res.status, raw);
+      }
+
+      const rawComments: any[] = Array.isArray(json?.comments) ? json.comments : [];
+      const prevLen = out.length;
+      for (const c of rawComments) {
+        this.pushRawComment(c, out, seen, maxComments);
+        if (opts.includeReplies) {
+          const childCount = Number(c?.child_comment_count) || 0;
+          const previewCount = Array.isArray(c?.preview_child_comments) ? c.preview_child_comments.length : 0;
+          const cid = String(c?.pk || c?.id || '');
+          if (cid && childCount > previewCount && !parentsWithMoreReplies.includes(cid)) {
+            parentsWithMoreReplies.push(cid);
+          }
+        }
+        if (out.length >= maxComments) break;
+      }
+
+      opts.onPage?.(out.length, page + 1);
+
+      // Instagram web frequently returns next_min_id + has_more_headload_comments:true
+      // while setting has_more_comments:false. Always trust the returned cursor token!
+      const rawMin = json?.next_min_id;
+      const rawMax = json?.next_max_id;
+      const nextMin = typeof rawMin === 'string' ? rawMin : rawMin ? JSON.stringify(rawMin) : '';
+      const nextMax = typeof rawMax === 'string' ? rawMax : rawMax ? JSON.stringify(rawMax) : '';
+      let nextParam: 'min_id' | 'max_id' | null = null;
+      let nextVal = '';
+      if (nextMin && !seenCursors.has(`min:${nextMin}`)) {
+        nextParam = 'min_id';
+        nextVal = nextMin;
+        seenCursors.add(`min:${nextMin}`);
+      } else if (nextMax && !seenCursors.has(`max:${nextMax}`)) {
+        nextParam = 'max_id';
+        nextVal = nextMax;
+        seenCursors.add(`max:${nextMax}`);
+      }
+
+      if (!nextParam || !nextVal || (rawComments.length === 0 && out.length === prevLen)) break;
+      cursorParam = nextParam;
+      cursorVal = nextVal;
+
+      if (page + 1 < maxPages && out.length < maxComments && pageDelayMs > 0) {
+        if (opts.shouldCancel?.()) break;
+        await sleep(pageDelayMs);
+      }
+    }
+
+    // Fetch threaded reply commenters when requested so ALL commenters (including replies) are captured
+    if (opts.includeReplies && parentsWithMoreReplies.length > 0 && out.length < maxComments) {
+      let replyPageIdx = 0;
+      for (const parentId of parentsWithMoreReplies) {
+        if (opts.shouldCancel?.() || out.length >= maxComments) break;
+        let childCursor = '';
+        const seenChildCursors = new Set<string>();
+        for (let cp = 0; cp < 12 && out.length < maxComments; cp++) {
+          if (opts.shouldCancel?.()) break;
+          const qs = childCursor ? `?max_id=${encodeURIComponent(childCursor)}` : '';
+          try {
+            const res = await fetch(
+              `/api/v1/media/${encodeURIComponent(pk)}/comments/${encodeURIComponent(parentId)}/child_comments/${qs}`,
+              { credentials: 'include', headers: this.headers() }
+            );
+            const raw = await res.text();
+            const json = this.parse(raw);
+            if (!res.ok || !json) break;
+            const kids: any[] = Array.isArray(json.child_comments) ? json.child_comments : [];
+            for (const kid of kids) {
+              this.pushRawComment(kid, out, seen, maxComments);
+              if (out.length >= maxComments) break;
+            }
+            replyPageIdx++;
+            opts.onPage?.(out.length, replyPageIdx);
+            const nextChild = String(json.next_max_child_cursor || json.next_min_child_cursor || '');
+            if (!nextChild || seenChildCursors.has(nextChild) || kids.length === 0) break;
+            seenChildCursors.add(nextChild);
+            childCursor = nextChild;
+            if (pageDelayMs > 0) await sleep(Math.min(160, pageDelayMs));
+          } catch {
+            break;
+          }
+        }
+      }
+    }
+
+    return out;
+  }
+
+  // ───────────────────────── commenter story discovery & seen ─────────────────────────
+
+  private static storySeenMeta: StorySeenMeta | null = null;
+  private static storySeenMetaLoaded = false;
+  private static readonly SEEN_META_KEY = 'socialmodStorySeenMeta';
+
+  private static storyQueryMeta: StorySeenMeta | null = null;
+  private static storyQueryMetaLoaded = false;
+  private static readonly QUERY_META_KEY = 'socialmodStoryQueryMeta';
+  private static deadQueryDocIds = new Set<string>();
+  private static bundleDiscoveryAttempted = false;
+
+  public static async loadStorySeenMeta(): Promise<StorySeenMeta | null> {
+    if (this.storySeenMetaLoaded) return this.storySeenMeta;
+    this.storySeenMetaLoaded = true;
+    try {
+      const stored = await chrome.storage.local.get(this.SEEN_META_KEY);
+      const m = stored?.[this.SEEN_META_KEY] as StorySeenMeta | undefined;
+      if (m && typeof m.docId === 'string' && /^\d{6,}$/.test(m.docId)) {
+        this.storySeenMeta = m;
+      }
+    } catch {
+      // Ignored
+    }
+    return this.storySeenMeta;
+  }
+
+  public static rememberStorySeenMeta(meta: StorySeenMeta): void {
+    if (!meta || !/^\d{6,}$/.test(String(meta.docId || ''))) return;
+    const clean: StorySeenMeta = {
+      docId: String(meta.docId),
+      friendly: String(meta.friendly || 'PolarisStoriesV3SeenMutation'),
+      varKeys: Array.isArray(meta.varKeys) ? meta.varKeys.slice(0, 20) : undefined,
+      capturedAt: Date.now(),
+    };
+    this.storySeenMeta = clean;
+    this.storySeenMetaLoaded = true;
+    try {
+      void chrome.storage.local.set({ [this.SEEN_META_KEY]: clean });
+    } catch {
+      // Ignored
+    }
+  }
+
+  public static async loadStoryQueryMeta(): Promise<StorySeenMeta | null> {
+    if (this.storyQueryMetaLoaded) return this.storyQueryMeta;
+    this.storyQueryMetaLoaded = true;
+    try {
+      const stored = await chrome.storage.local.get(this.QUERY_META_KEY);
+      const m = stored?.[this.QUERY_META_KEY] as StorySeenMeta | undefined;
+      if (m && typeof m.docId === 'string' && /^\d{6,}$/.test(m.docId)) {
+        this.storyQueryMeta = m;
+      }
+    } catch {
+      // Ignored
+    }
+    return this.storyQueryMeta;
+  }
+
+  public static rememberStoryQueryMeta(meta: StorySeenMeta): void {
+    if (!meta || !/^\d{6,}$/.test(String(meta.docId || ''))) return;
+    const clean: StorySeenMeta = {
+      docId: String(meta.docId),
+      friendly: String(meta.friendly || 'PolarisStoriesV3ReelPageStandaloneQuery'),
+      varKeys: Array.isArray(meta.varKeys) ? meta.varKeys.slice(0, 20) : undefined,
+      capturedAt: Date.now(),
+    };
+    this.storyQueryMeta = clean;
+    this.storyQueryMetaLoaded = true;
+    this.deadQueryDocIds.delete(clean.docId);
+    try {
+      void chrome.storage.local.set({ [this.QUERY_META_KEY]: clean });
+    } catch {
+      // Ignored
+    }
+  }
+
+  public static hasCapturedStorySeenMeta(): boolean {
+    return Boolean(this.storySeenMeta?.docId);
+  }
+
+  /** Asks the MAIN-world interceptor to probe window.require / requireLazy for live Relay doc_ids. */
+  private static async probeLiveStoryOps(): Promise<void> {
+    await Promise.all([this.loadStoryQueryMeta(), this.loadStorySeenMeta()]);
+    if (this.storyQueryMeta?.docId && this.storySeenMeta?.docId) return;
+    try {
+      window.postMessage({ source: 'INSTAMOD_ISOLATED', action: 'PROBE_STORY_OPS' }, '*');
+      await sleep(320);
+    } catch {
+      // Ignored
+    }
+  }
+
+  /** Collects loaded Instagram static JS bundle URLs and asks background.ts to extract live Relay doc_ids. */
+  private static async discoverOpsFromScripts(extraUrls: string[] = []): Promise<void> {
+    if (this.bundleDiscoveryAttempted && this.storyQueryMeta?.docId && this.storySeenMeta?.docId) return;
+    this.bundleDiscoveryAttempted = true;
+    const urls: string[] = [...extraUrls];
+    try {
+      document.querySelectorAll<HTMLScriptElement>('script[src*="cdninstagram.com"]').forEach((s) => {
+        if (s.src) urls.push(s.src);
+      });
+      document.querySelectorAll<HTMLLinkElement>('link[href*="cdninstagram.com"][as="script"]').forEach((l) => {
+        if (l.href) urls.push(l.href);
+      });
+    } catch {
+      // Ignored
+    }
+    if (!urls.length) return;
+    try {
+      const res = await chrome.runtime.sendMessage({ action: 'DISCOVER_IG_STORY_OPS', scriptUrls: urls });
+      if (res?.ok && res.ops) {
+        if (res.ops.query?.docId) this.rememberStoryQueryMeta(res.ops.query);
+        if (res.ops.seen?.docId) this.rememberStorySeenMeta(res.ops.seen);
+      }
+    } catch {
+      // Ignored
+    }
+  }
+
+  private static parseReelNode(raw: any): IgUserStoryReel | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const node = raw.reel && typeof raw.reel === 'object' ? raw.reel : raw;
+    const items: any[] = Array.isArray(node.items) ? node.items : [];
+    if (!items.length) return null;
+    const user = node.user || items[0]?.user;
+    const ownerId = String(user?.pk || user?.id || node.id || '').split(':')[0];
+    if (!/^\d+$/.test(ownerId)) return null;
+    const seenWatermark = Number(node.seen) || 0;
+    const slides: IgStorySlide[] = [];
+    for (const it of items) {
+      const pk = String(it?.pk || String(it?.id || '').split('_')[0] || '');
+      if (!/^\d+$/.test(pk)) continue;
+      const takenAt = Number(it?.taken_at) || 0;
+      slides.push({
+        id: String(it?.id || `${pk}_${ownerId}`),
+        pk,
+        takenAt,
+        mediaType: Number(it?.media_type) || 1,
+        isSeen: seenWatermark > 0 && takenAt > 0 && takenAt <= seenWatermark,
+      });
+    }
+    if (!slides.length) return null;
+    return {
+      ownerId,
+      reelId: String(node.id || ownerId),
+      username: String(user?.username || ''),
+      fullName: user?.full_name ? String(user.full_name) : undefined,
+      picUrl: user?.profile_pic_url ? String(user.profile_pic_url) : undefined,
+      seenWatermark,
+      slides,
+    };
+  }
+
+  /** Deeply extracts story reels from REST, GraphQL (xdt_api__v1__feed__reels_media), or SSR JSON. */
+  private static extractReelsFromPayload(json: any, maxDepth = 10): IgUserStoryReel[] {
+    if (!json || typeof json !== 'object') return [];
+    const out: IgUserStoryReel[] = [];
+    const seenOwners = new Set<string>();
+    const visited = new WeakSet<object>();
+
+    const walk = (obj: any, depth: number) => {
+      if (!obj || typeof obj !== 'object' || depth > maxDepth || visited.has(obj)) return;
+      visited.add(obj);
+
+      if (Array.isArray(obj)) {
+        for (const el of obj) walk(el, depth + 1);
+        return;
+      }
+
+      if (Array.isArray(obj.items) && (obj.user || obj.id || obj.latest_reel_media !== undefined || obj.expiring_at !== undefined)) {
+        const parsed = this.parseReelNode(obj);
+        if (parsed && !seenOwners.has(parsed.ownerId)) {
+          seenOwners.add(parsed.ownerId);
+          out.push(parsed);
+          return;
+        }
+      }
+
+      for (const key of Object.keys(obj)) {
+        if (key === 'extensions' || key === 'captions') continue;
+        walk(obj[key], depth + 1);
+      }
+    };
+
+    walk(json, 0);
+    return out;
+  }
+
+  /** Tries Instagram Web's native GraphQL story query for up to 10 user IDs in a single POST. */
+  private static async tryGraphqlReelsBatch(ids: string[]): Promise<{ ok: boolean; reels: IgUserStoryReel[] }> {
+    const candidates: StorySeenMeta[] = [];
+    if (this.storyQueryMeta?.docId && !this.deadQueryDocIds.has(this.storyQueryMeta.docId)) {
+      candidates.push(this.storyQueryMeta);
+    }
+    const fallbacks: StorySeenMeta[] = [
+      { docId: '28449850404637481', friendly: 'PolarisStoriesV3ReelPageStandaloneQuery', varKeys: ['reel_ids_arr'] },
+      { docId: '29170422829314651', friendly: 'PolarisStoriesV3ReelPageStandaloneQuery', varKeys: ['reel_ids_arr'] },
+    ];
+    for (const fb of fallbacks) {
+      if (!this.deadQueryDocIds.has(fb.docId) && !candidates.some((c) => c.docId === fb.docId)) {
+        candidates.push(fb);
+      }
+    }
+
+    for (const cand of candidates) {
+      const preferArr = !cand.varKeys?.includes('reel_ids') || cand.varKeys.includes('reel_ids_arr');
+      const varAttempts: Array<Record<string, unknown>> = preferArr
+        ? [{ reel_ids_arr: ids }, { reel_ids: ids }]
+        : [{ reel_ids: ids }, { reel_ids_arr: ids }];
+
+      for (const vars of varAttempts) {
+        try {
+          const r = await this.post('/api/graphql', {
+            fb_api_caller_class: 'RelayModern',
+            fb_api_req_friendly_name: cand.friendly || 'PolarisStoriesV3ReelPageStandaloneQuery',
+            doc_id: cand.docId,
+            variables: JSON.stringify(vars),
+            server_timestamps: 'true',
+          });
+          if (this.isRateLimitPayload(r.status, r.json, r.raw)) {
+            throw new IgRateLimitError(this.message(r.json, r.status, r.raw), r.status, r.raw);
+          }
+          const data = r.json?.data;
+          const hasStoryRoot = Boolean(
+            data &&
+              (data.xdt_api__v1__feed__reels_media !== undefined ||
+                data.xdt_api__v1__feed__reels_media_connection !== undefined ||
+                data.reels_media !== undefined)
+          );
+          if (r.status === 200 && hasStoryRoot && !r.json?.errors?.length) {
+            const reels = this.extractReelsFromPayload(data);
+            this.rememberStoryQueryMeta({
+              docId: cand.docId,
+              friendly: cand.friendly,
+              varKeys: Object.keys(vars),
+            });
+            return { ok: true, reels };
+          }
+        } catch (err) {
+          if (err instanceof IgRateLimitError) throw err;
+        }
+      }
+
+      // Neither variable shape worked for this doc_id — mark dead for this session
+      this.deadQueryDocIds.add(cand.docId);
+      if (this.storyQueryMeta?.docId === cand.docId) {
+        this.storyQueryMeta = null;
+        try {
+          void chrome.storage.local.remove(this.QUERY_META_KEY);
+        } catch {
+          // Ignored
+        }
+      }
+    }
+
+    return { ok: false, reels: [] };
+  }
+
+  /**
+   * Zero-doc_id same-origin fallback: fetches `/stories/{username}/` HTML and extracts
+   * embedded SSR `reels_media` JSON + any CDN script URLs for live doc_id discovery.
+   */
+  private static async fetchStoryFromHtmlPage(
+    username: string
+  ): Promise<{ reel: IgUserStoryReel | null; scriptUrls: string[] }> {
+    const cleanName = username.trim().replace(/^@/, '');
+    if (!cleanName) return { reel: null, scriptUrls: [] };
+    try {
+      const res = await fetch(`/stories/${encodeURIComponent(cleanName)}/`, {
+        credentials: 'include',
+        redirect: 'follow',
+      });
+      if (!res.ok) return { reel: null, scriptUrls: [] };
+      const html = await res.text();
+      const scriptUrls: string[] = [];
+      const srcRe = /https:\/\/static\.cdninstagram\.com\/rsrc\.php\/[^"'\s<>\\]+\.js[^"'\s<>\\]*/g;
+      let sm: RegExpExecArray | null;
+      while ((sm = srcRe.exec(html)) && scriptUrls.length < 30) {
+        const cleanUrl = sm[0].replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
+        if (!scriptUrls.includes(cleanUrl)) scriptUrls.push(cleanUrl);
+      }
+
+      // If Instagram redirected away from /stories/, this user has no active viewable story
+      if (res.url && !res.url.includes('/stories/')) {
+        return { reel: null, scriptUrls };
+      }
+
+      const jsonScriptRe = /<script[^>]+type=["']application\/json["'][^>]*>([\s\S]*?)<\/script>/gi;
+      let m: RegExpExecArray | null;
+      while ((m = jsonScriptRe.exec(html))) {
+        const body = m[1];
+        if (!body || (!body.includes('reels_media') && !body.includes('taken_at'))) continue;
+        const parsed = this.parse(body);
+        if (!parsed) continue;
+        const found = this.extractReelsFromPayload(parsed, 14);
+        const exact =
+          found.find((r) => r.username.toLowerCase() === cleanName.toLowerCase()) || found[0];
+        if (exact) return { reel: exact, scriptUrls };
+      }
+      return { reel: null, scriptUrls };
+    } catch {
+      return { reel: null, scriptUrls: [] };
+    }
+  }
+
+  private static async fetchSingleUserStoryRest(uid: string): Promise<IgUserStoryReel | null> {
+    try {
+      const r1 = await fetch(`/api/v1/feed/reels_media/?reel_ids=${encodeURIComponent(uid)}`, {
+        credentials: 'include',
+        headers: this.headers(),
+      });
+      const raw1 = await r1.text();
+      const j1 = this.parse(raw1);
+      if (this.isRateLimitPayload(r1.status, j1, raw1)) {
+        throw new IgRateLimitError(this.message(j1, r1.status, raw1), r1.status, raw1);
+      }
+      if (r1.ok && j1) {
+        const found = this.extractReelsFromPayload(j1);
+        if (found.length) return found[0];
+      }
+    } catch (err) {
+      if (err instanceof IgRateLimitError) throw err;
+    }
+    return null;
+  }
+
+  /**
+   * 4-layer self-healing story discovery for any list of commenters:
+   * 1. Live GraphQL batch (`PolarisStoriesV3ReelPageStandaloneQuery`, 10 users / 1 request)
+   * 2. Auto-discovers rotated `doc_id`s from Instagram's live JS bundles (`requireLazy` + `cdninstagram.com`)
+   * 3. Same-origin `/stories/{username}/` SSR HTML fallback (100% immune to `doc_id` rotation)
+   * 4. Classic REST `/api/v1/feed/reels_media/?reel_ids=...` fallback
+   */
+  public static async fetchReelsMedia(
+    usersInput: Array<string | { id: string; username?: string }>,
+    opts: {
+      shouldCancel?: () => boolean;
+      onProgress?: (checked: number, total: number, found: number) => void;
+    } = {}
+  ): Promise<IgUserStoryReel[]> {
+    const users: Array<{ id: string; username: string }> = [];
+    const seenInput = new Set<string>();
+    for (const item of usersInput) {
+      const id = String(typeof item === 'string' ? item : item?.id || '').trim();
+      const username = typeof item === 'string' ? '' : String(item?.username || '').trim();
+      if (!/^\d+$/.test(id) || seenInput.has(id)) continue;
+      seenInput.add(id);
+      users.push({ id, username });
+    }
+    if (!users.length) return [];
+
+    await this.probeLiveStoryOps();
+
+    const results: IgUserStoryReel[] = [];
+    const seenOwners = new Set<string>();
+    const CHUNK = 10;
+    let checkedTotal = 0;
+    let graphqlBroken = false;
+    let didBundleLookup = false;
+
+    const usernameById = new Map<string, string>();
+    for (const u of users) {
+      if (u.username) usernameById.set(u.id, u.username);
+    }
+
+    const addReel = (reel: IgUserStoryReel | null) => {
+      if (!reel || seenOwners.has(reel.ownerId)) return;
+      if (!reel.username) {
+        reel.username = usernameById.get(reel.ownerId) || reel.ownerId;
+      }
+      seenOwners.add(reel.ownerId);
+      results.push(reel);
+    };
+
+    for (let i = 0; i < users.length; i += CHUNK) {
+      if (opts.shouldCancel?.()) break;
+      const chunk = users.slice(i, i + CHUNK);
+      const chunkIds = chunk.map((u) => u.id);
+
+      let chunkDone = false;
+
+      // Layer 1: Fast GraphQL Batch (10 users per POST)
+      if (!graphqlBroken) {
+        let gqlRes = await this.tryGraphqlReelsBatch(chunkIds);
+
+        // Layer 2: If initial doc_ids failed, extract the LIVE doc_ids from Instagram's own JS bundles & retry!
+        if (!gqlRes.ok && !didBundleLookup && !opts.shouldCancel?.()) {
+          didBundleLookup = true;
+          const extraScripts: string[] = [];
+          // Fetching 1 /stories/{username}/ page also reveals the lazy-loaded Stories JS chunks
+          const sampleUser = chunk.find((u) => u.username);
+          if (sampleUser) {
+            const probeHtml = await this.fetchStoryFromHtmlPage(sampleUser.username);
+            extraScripts.push(...probeHtml.scriptUrls);
+            addReel(probeHtml.reel);
+          }
+          await this.discoverOpsFromScripts(extraScripts);
+          if (this.storyQueryMeta?.docId) {
+            gqlRes = await this.tryGraphqlReelsBatch(chunkIds);
+          }
+        }
+
+        if (gqlRes.ok) {
+          for (const reel of gqlRes.reels) addReel(reel);
+          checkedTotal += chunk.length;
+          opts.onProgress?.(checkedTotal, users.length, results.length);
+          chunkDone = true;
+        } else {
+          graphqlBroken = true;
+        }
+      }
+
+      // Layer 3 & 4: Zero-doc_id `/stories/{username}/` SSR HTML fallback + REST fallback
+      if (!chunkDone) {
+        const CONCURRENCY = 3;
+        for (let k = 0; k < chunk.length; k += CONCURRENCY) {
+          if (opts.shouldCancel?.()) break;
+          const group = chunk.slice(k, k + CONCURRENCY);
+          const groupReels = await Promise.all(
+            group.map(async (u) => {
+              if (seenOwners.has(u.id)) return null;
+              if (u.username) {
+                const { reel } = await this.fetchStoryFromHtmlPage(u.username);
+                if (reel) return reel;
+              }
+              return this.fetchSingleUserStoryRest(u.id).catch(() => null);
+            })
+          );
+          for (const r of groupReels) addReel(r);
+          checkedTotal += group.length;
+          opts.onProgress?.(checkedTotal, users.length, results.length);
+          if (k + CONCURRENCY < chunk.length && !opts.shouldCancel?.()) {
+            await sleep(120);
+          }
+        }
+      }
+
+      if (i + CHUNK < users.length && !opts.shouldCancel?.()) {
+        await sleep(180);
+      }
+    }
+
+    console.info(
+      `[SocialMod Stories] checked=${checkedTotal}/${users.length} activeReels=${results.length} method=${graphqlBroken ? 'html+rest' : 'graphql'}`
+    );
+    return results;
+  }
+
+  /**
+   * Marks a single story slide as seen so the account appears in the author's viewers list.
+   * Prefers live-captured GraphQL seen mutation (bypasses REST DNR blocks), falling back to web REST.
+   */
+  public static async markStorySeen(
+    ownerId: string,
+    storyPk: string,
+    takenAtSec: number,
+    reelId?: string
+  ): Promise<{ via: 'graphql' | 'rest' }> {
+    const cleanOwner = String(ownerId || '').trim();
+    const cleanPk = String(storyPk || '').split('_')[0].trim();
+    if (!/^\d+$/.test(cleanOwner) || !/^\d+$/.test(cleanPk)) {
+      throw new IgError('Invalid story or owner ID.');
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    const taken = takenAtSec > 0 ? Math.floor(takenAtSec) : nowSec - 60;
+    const rid = reelId || cleanOwner;
+
+    let meta = await this.loadStorySeenMeta();
+    if (!meta?.docId) {
+      await this.probeLiveStoryOps();
+      if (!this.storySeenMeta?.docId && !this.bundleDiscoveryAttempted) {
+        await this.discoverOpsFromScripts();
+      }
+      meta = this.storySeenMeta;
+    }
+    if (meta?.docId) {
+      const variables: Record<string, unknown> = {
+        reelId: rid,
+        reelMediaId: cleanPk,
+        reelMediaOwnerId: cleanOwner,
+        reelMediaTakenAt: taken,
+        viewSeenAt: nowSec,
+      };
+      if (meta.varKeys?.includes('skippedMediaIds')) {
+        variables.skippedMediaIds = [];
+      }
+      const r = await this.post('/api/graphql', {
+        fb_api_caller_class: 'RelayModern',
+        fb_api_req_friendly_name: meta.friendly || 'PolarisStoriesV3SeenMutation',
+        doc_id: meta.docId,
+        variables: JSON.stringify(variables),
+        server_timestamps: 'true',
+      });
+      if (this.isRateLimitPayload(r.status, r.json, r.raw)) {
+        throw new IgRateLimitError(
+          this.message(r.json, r.status, r.raw) || 'Instagram rate-limited story views.',
+          r.status,
+          r.raw
+        );
+      }
+      if (r.status === 200 && r.json?.data && !r.json?.errors?.length) {
+        return { via: 'graphql' };
+      }
+      // If persisted doc_id rotated/expired, clear cache and fall back to REST
+      if (r.status === 400 || r.json?.errors?.length) {
+        this.storySeenMeta = null;
+        try {
+          void chrome.storage.local.remove(this.SEEN_META_KEY);
+        } catch {
+          // Ignored
+        }
+      }
+    }
+
+    const r = await this.post('/api/v1/stories/reel/seen', {
+      reelMediaId: cleanPk,
+      reelMediaOwnerId: cleanOwner,
+      reelId: rid,
+      reelMediaTakenAt: String(taken),
+      viewSeenAt: String(nowSec),
+    });
+    if (this.isRateLimitPayload(r.status, r.json, r.raw)) {
+      throw new IgRateLimitError(
+        this.message(r.json, r.status, r.raw) || 'Instagram temporarily restricted story views.',
+        r.status,
+        r.raw
+      );
+    }
+    if (r.status >= 200 && r.status < 300 && r.json && (r.json.status === 'ok' || r.json.data)) {
+      return { via: 'rest' };
+    }
+    throw new IgError(this.message(r.json, r.status, r.raw), r.status, r.raw);
   }
 }
 
