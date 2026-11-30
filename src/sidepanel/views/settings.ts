@@ -1,10 +1,11 @@
 import { localizeError } from '../../core/error-i18n';
 import { SettingsManager } from '../../core/settings';
 import { sha256Hex } from '../../modules/extras/focus/time';
+import { BUILT_IN_IG_THEMES, IgTheme } from '../../modules/theme-presets';
 import { mergePolicy } from '../../policy/settings';
 import { TOPIC_IDS, TopicId, TOPICS } from '../../policy/topics';
 import {
-   AISettings,
+  AISettings,
   CleanAudioModelStatus,
   DEFAULT_SETTINGS,
   DiagnosticsSnapshot,
@@ -15,7 +16,8 @@ import {
   RadarCommentMode,
   RadarCommentStyle,
   RadarSettings,
-  ThemePreset,
+  ThemeExtrasSettings,
+  ThemeScheduleSettings,
   UserSettings,
 } from '../../types';
 import { ActiveTabTracker } from '../active-tab';
@@ -24,6 +26,7 @@ import { CopyKey, formatNum, PLATFORM_NAMES, UI_COPY } from '../copy';
 import { FlashController } from '../flash';
 import { ToastManager } from '../ui/toast';
 import { AI_PROVIDERS } from './ai';
+import { initThemesEditor } from './themes-editor';
 
 export type SettingsSubTab = 'player' | 'privacy' | 'look' | 'filters' | 'extras' | 'status';
 type ResettableSection = 'player' | 'privacy' | 'look' | 'filters' | 'extras';
@@ -32,7 +35,10 @@ const SETTINGS_SUBTABS: SettingsSubTab[] = ['player', 'privacy', 'look', 'filter
 const SETTINGS_TAB_STORAGE = 'sidepanelSettingsTab';
 const INSTAGRAM_URL_RE = /^https:\/\/([a-z0-9-]+\.)*instagram\.com\//i;
 const MAX_LIST = 300;
-const THEMES: ThemePreset[] = ['default', 'amoled', 'cyberpunk', 'tokyo_night', 'sunset', 'sakura', 'custom'];
+const VALID_BUILTIN_THEME_IDS = new Set<string>([
+  ...BUILT_IN_IG_THEMES.map((t) => t.id),
+  'custom',
+]);
 
 type OtherPlatform = Exclude<PlatformId, 'instagram'>;
 type ListKey = 'blockedKeywords' | 'blockedAccounts' | 'trustedAccounts';
@@ -56,6 +62,7 @@ export interface SettingsViewController {
   clearSearch: () => void;
   exportSettingsJson: () => void;
   openStoryComposer: (feedbackEl: HTMLElement | null) => Promise<void>;
+  getAllThemes: () => IgTheme[];
 }
 
 export async function initSettingsView(opts: SettingsViewOptions): Promise<SettingsViewController> {
@@ -182,30 +189,24 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
     });
   });
 
-  // ── 3.3 Look (Theme swatches + Custom CSS) ───────────────────────────────
-  const swatchCards = Array.from(document.querySelectorAll<HTMLButtonElement>('.swatch-card'));
+  // ── 3.3 Look (Instagram Themes 2.0 Studio + Custom CSS) ──────────────────
+  const themeStudioMount = document.getElementById('theme-studio-mount') as HTMLElement;
+  const themesEditor = await initThemesEditor({
+    mountEl: themeStudioMount,
+    getLang,
+    toast,
+  });
+
   const textareaCss = document.getElementById('textarea-custom-css') as HTMLTextAreaElement;
   const btnApplyCss = document.getElementById('btn-apply-css') as HTMLButtonElement;
   let cssAppliedNotice = false;
   let cssAppliedTimer: number | null = null;
 
-  const updateSelectedSwatch = (theme: ThemePreset) => {
-    swatchCards.forEach((card) => card.classList.toggle('selected', card.dataset.theme === theme));
-  };
-  updateSelectedSwatch(initialSettings.theme);
   textareaCss.value = initialSettings.customCss || '';
 
   const renderApplyCssBtn = () => {
     btnApplyCss.textContent = c(cssAppliedNotice ? 'appliedCss' : 'btnApplyCss');
   };
-
-  swatchCards.forEach((card) => {
-    card.addEventListener('click', () => {
-      const chosen = (card.dataset.theme || 'default') as ThemePreset;
-      updateSelectedSwatch(chosen);
-      void SettingsManager.set({ theme: chosen });
-    });
-  });
 
   btnApplyCss.addEventListener('click', async () => {
     await SettingsManager.set({ customCss: textareaCss.value });
@@ -1001,10 +1002,13 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
     } else if (sec === 'look') {
       patch = {
         theme: d.theme,
+        themeSchedule: d.themeSchedule,
+        themeExtras: d.themeExtras,
         hideReelsTab: d.hideReelsTab,
         hideExploreTab: d.hideExploreTab,
         customCss: d.customCss,
       };
+      await themesEditor.clearLiveDraft();
     } else if (sec === 'filters') {
       patch = { policy: d.policy };
     } else if (sec === 'extras') {
@@ -1150,6 +1154,7 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
 
   const ctrl: SettingsViewController = {
     applyLocale: () => {
+      themesEditor.applyLocale();
       renderApplyCssBtn();
       renderStrengthLabel(Number(strengthInput.value) || getPolicy().shield.strength);
       renderTopicGrids();
@@ -1171,7 +1176,7 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
         el.checked = nextSettings.platforms?.[key] ?? DEFAULT_SETTINGS.platforms[key];
       });
 
-      updateSelectedSwatch(nextSettings.theme);
+      themesEditor.syncFromSettings(nextSettings);
       if (forceInputs || document.activeElement !== textareaCss) {
         textareaCss.value = nextSettings.customCss || '';
       }
@@ -1233,6 +1238,7 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
     clearSearch,
     exportSettingsJson,
     openStoryComposer,
+    getAllThemes: () => themesEditor.getAllThemes(),
   };
   return ctrl;
 }
@@ -1250,7 +1256,32 @@ function sanitizeImportedSettings(raw: unknown): Partial<UserSettings> | null {
     if (key === 'language') {
       if (val === 'ar' || val === 'en') out.language = val;
     } else if (key === 'theme') {
-      if (typeof val === 'string' && THEMES.includes(val as ThemePreset)) out.theme = val;
+      if (
+        typeof val === 'string' &&
+        (VALID_BUILTIN_THEME_IDS.has(val) || /^user:[A-Za-z0-9_-]{2,48}$/.test(val))
+      ) {
+        out.theme = val;
+      }
+    } else if (key === 'themeSchedule') {
+      if (val && typeof val === 'object') {
+        const s = val as Record<string, unknown>;
+        const sched: ThemeScheduleSettings = { ...DEFAULT_SETTINGS.themeSchedule };
+        if (s.mode === 'off' || s.mode === 'system' || s.mode === 'time') sched.mode = s.mode;
+        if (typeof s.light === 'string' && s.light.length <= 64) sched.light = s.light;
+        if (typeof s.dark === 'string' && s.dark.length <= 64) sched.dark = s.dark;
+        if (typeof s.from === 'string' && /^\d{2}:\d{2}$/.test(s.from)) sched.from = s.from;
+        if (typeof s.to === 'string' && /^\d{2}:\d{2}$/.test(s.to)) sched.to = s.to;
+        out.themeSchedule = sched;
+      }
+    } else if (key === 'themeExtras') {
+      if (val && typeof val === 'object') {
+        const x = val as Record<string, unknown>;
+        const ex: ThemeExtrasSettings = { ...DEFAULT_SETTINGS.themeExtras };
+        for (const k of Object.keys(ex) as Array<keyof ThemeExtrasSettings>) {
+          if (typeof x[k] === 'boolean') ex[k] = x[k] as boolean;
+        }
+        out.themeExtras = ex;
+      }
     } else if (key === 'platforms') {
       if (val && typeof val === 'object') {
         const p: Record<string, boolean> = { ...DEFAULT_SETTINGS.platforms };

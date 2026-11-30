@@ -1,13 +1,156 @@
-import { ThemePreset } from '../types';
+import { SettingsManager } from '../core/settings';
+import type {
+  ThemeExtrasSettings,
+  ThemePreset,
+  ThemeScheduleSettings,
+  UserSettings,
+} from '../types';
+import {
+  BUILT_IN_IG_THEMES,
+  IgTheme,
+  LIVE_THEME_DRAFT_KEY,
+  readUserThemes,
+  resolveThemeById,
+  sanitizeIgTheme,
+  USER_THEMES_STORAGE_KEY,
+} from './theme-presets';
+import {
+  blendHex,
+  DISCOVERED_IG_TOKENS,
+  hexToRgb,
+  hexToSpaceTriplet,
+  hexToTriplet,
+  IG_ROOT_THEME_SELECTORS,
+  shiftShade,
+} from './theme-tokens';
+
+function parseHhMm(str: string, fallbackMin: number): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(str || '').trim());
+  if (!m) return fallbackMin;
+  const hh = Math.max(0, Math.min(23, Number(m[1])));
+  const mm = Math.max(0, Math.min(59, Number(m[2])));
+  return hh * 60 + mm;
+}
+
+function isInTimeWindow(nowMin: number, fromMin: number, toMin: number): boolean {
+  if (fromMin === toMin) return true;
+  if (fromMin < toMin) {
+    return nowMin >= fromMin && nowMin < toMin;
+  }
+  return nowMin >= fromMin || nowMin < toMin;
+}
+
+export function resolveScheduledThemeId(
+  selectedThemeId: string,
+  schedule: ThemeScheduleSettings
+): string {
+  if (!schedule || schedule.mode === 'off') {
+    return selectedThemeId || 'default';
+  }
+  if (schedule.mode === 'system') {
+    const prefersDark =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+    return prefersDark ? schedule.dark || 'amoled' : schedule.light || 'paper';
+  }
+  if (schedule.mode === 'time') {
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const fromMin = parseHhMm(schedule.from, 7 * 60);
+    const toMin = parseHhMm(schedule.to, 19 * 60);
+    return isInTimeWindow(nowMin, fromMin, toMin)
+      ? schedule.light || 'paper'
+      : schedule.dark || 'amoled';
+  }
+  return selectedThemeId || 'default';
+}
+
+function isUntouchedDefault(theme: IgTheme): boolean {
+  return (
+    theme.id === 'default' &&
+    (!theme.radius || theme.radius === 'default') &&
+    (!theme.font || theme.font === 'instagram') &&
+    (!theme.fontScale || theme.fontScale === 1) &&
+    (!theme.density || theme.density === 'default') &&
+    (!theme.contrast || theme.contrast === 'normal')
+  );
+}
 
 /**
- * Overrides Instagram's native --ig-* CSS design tokens rather than brute-forcing
- * button tags, preserving every icon, ring, and component seamlessly.
+ * Instagram Themes 2.0 Engine (Section 8b).
+ * Compiles an `IgTheme` + optional `ThemeExtrasSettings` into one `<style id="instamod-theme-style">`
+ * overriding real `--ig-*` custom properties across both Instagram light and dark mode selectors,
+ * followed by `<style id="instamod-custom-css">` so user CSS always wins last.
  */
 export class ThemeEngine {
   private static styleElement: HTMLStyleElement | null = null;
   private static customStyleElement: HTMLStyleElement | null = null;
   private static focusStyleElement: HTMLStyleElement | null = null;
+  private static initialized = false;
+  private static userThemes: IgTheme[] = [];
+  private static liveDraft: IgTheme | null = null;
+  private static scheduleTimer: ReturnType<typeof setInterval> | null = null;
+
+  public static async init(): Promise<void> {
+    if (this.initialized) return;
+    this.initialized = true;
+
+    this.userThemes = await readUserThemes();
+    try {
+      const storedDraft = await chrome.storage.local.get(LIVE_THEME_DRAFT_KEY);
+      const rawDraft = storedDraft?.[LIVE_THEME_DRAFT_KEY];
+      this.liveDraft = rawDraft ? sanitizeIgTheme(rawDraft, 'draft') : null;
+    } catch {
+      this.liveDraft = null;
+    }
+
+    this.refreshFromSettings(SettingsManager.get());
+
+    SettingsManager.onChange((next) => {
+      this.refreshFromSettings(next);
+    });
+
+    chrome.storage?.onChanged?.addListener((changes, area) => {
+      if (area !== 'local') return;
+      let changed = false;
+      if (changes[USER_THEMES_STORAGE_KEY]) {
+        const rawList = changes[USER_THEMES_STORAGE_KEY].newValue;
+        this.userThemes = Array.isArray(rawList)
+          ? (rawList.map((x) => sanitizeIgTheme(x, 'user')).filter(Boolean) as IgTheme[])
+          : [];
+        changed = true;
+      }
+      if (changes[LIVE_THEME_DRAFT_KEY]) {
+        const rawDraft = changes[LIVE_THEME_DRAFT_KEY].newValue;
+        this.liveDraft = rawDraft ? sanitizeIgTheme(rawDraft, 'draft') : null;
+        changed = true;
+      }
+      if (changed) {
+        this.refreshFromSettings(SettingsManager.get());
+      }
+    });
+
+    const mql = window.matchMedia?.('(prefers-color-scheme: dark)');
+    mql?.addEventListener?.('change', () => {
+      if (SettingsManager.get().themeSchedule?.mode === 'system') {
+        this.refreshFromSettings(SettingsManager.get());
+      }
+    });
+
+    this.scheduleTimer = setInterval(() => {
+      if (SettingsManager.get().themeSchedule?.mode === 'time') {
+        this.refreshFromSettings(SettingsManager.get());
+      }
+    }, 60_000);
+  }
+
+  public static refreshFromSettings(settings: UserSettings): void {
+    const targetId = resolveScheduledThemeId(settings.theme, settings.themeSchedule);
+    const activeTheme =
+      this.liveDraft || resolveThemeById(targetId, this.userThemes) || BUILT_IN_IG_THEMES[0];
+    this.mountStyles(activeTheme, settings.themeExtras, settings.customCss);
+    this.applyFocusMode(settings.hideReelsTab, settings.hideExploreTab);
+  }
 
   /** Focus mode: remove the Reels / Explore entry points from Instagram's navigation. */
   public static applyFocusMode(hideReels: boolean, hideExplore: boolean): void {
@@ -21,10 +164,24 @@ export class ThemeEngine {
     const rules: string[] = [];
     if (hideReels) rules.push('a[href="/reels/"]');
     if (hideExplore) rules.push('a[href="/explore/"]');
-    this.focusStyleElement.textContent = rules.length ? `${rules.join(',\n')} { display: none !important; }` : '';
+    this.focusStyleElement.textContent = rules.length
+      ? `${rules.join(',\n')} { display: none !important; }`
+      : '';
   }
 
-  public static applyTheme(theme: ThemePreset, customCss = ''): void {
+  /** Backward-compatible entry point used by existing callers. */
+  public static applyTheme(themeId: ThemePreset, customCss = ''): void {
+    const settings = SettingsManager.get();
+    const effectiveId = resolveScheduledThemeId(themeId, settings.themeSchedule);
+    const theme = this.liveDraft || resolveThemeById(effectiveId, this.userThemes);
+    this.mountStyles(theme, settings.themeExtras, customCss);
+  }
+
+  private static mountStyles(
+    theme: IgTheme,
+    extras: ThemeExtrasSettings | undefined,
+    customCss: string
+  ): void {
     const target = document.head || document.documentElement;
     if (!target) return;
 
@@ -40,79 +197,168 @@ export class ThemeEngine {
       target.appendChild(this.customStyleElement);
     }
 
-    this.styleElement.textContent = this.getThemeCss(theme);
-    this.customStyleElement.textContent = customCss || '';
+    const css = this.buildThemeStylesheet(theme, extras);
+    if (this.styleElement.textContent !== css) {
+      this.styleElement.textContent = css;
+    }
+    const nextCustom = customCss || '';
+    if (this.customStyleElement.textContent !== nextCustom) {
+      this.customStyleElement.textContent = nextCustom;
+    }
   }
 
-  private static getThemeCss(theme: ThemePreset): string {
-    switch (theme) {
-      case 'amoled':
-        return `
-          :root, html, body, ._aa4d {
-            --ig-primary-background: 0, 0, 0 !important;
-            --ig-secondary-background: 8, 8, 10 !important;
-            --ig-elevated-background: 14, 14, 17 !important;
-            --ig-highlight-background: 20, 20, 24 !important;
-            --ig-separator: 28, 28, 32 !important;
-            background-color: #000000 !important;
-          }
-        `;
+  public static buildThemeStylesheet(
+    theme: IgTheme,
+    extras?: ThemeExtrasSettings
+  ): string {
+    const chunks: string[] = [];
 
-      case 'tokyo_night':
-        return `
-          :root, html, body, ._aa4d {
-            --ig-primary-background: 22, 22, 30 !important;
-            --ig-secondary-background: 26, 27, 38 !important;
-            --ig-elevated-background: 36, 40, 59 !important;
-            --ig-highlight-background: 41, 46, 66 !important;
-            --ig-separator: 52, 59, 88 !important;
-            --ig-primary-button: 122, 162, 247 !important;
-            background-color: #16161e !important;
-          }
-        `;
+    if (!isUntouchedDefault(theme)) {
+      const c = theme.colors;
+      const isDark = theme.base === 'dark';
+      const hoverHex = shiftShade(c.accent, isDark ? 0.12 : -0.1);
+      const pressedHex = shiftShade(c.accent, isDark ? 0.2 : -0.18);
+      const tertiaryHex = blendHex(c.textSecondary, c.background, 0.42);
+      const badgeHex = theme.badgeColor || (isDark ? '#ff3040' : '#ed4956');
+      const focusHex = theme.contrast === 'high' ? c.accent : blendHex(c.textSecondary, c.separator, 0.5);
+      const radiusPx =
+        theme.radius === 'round' ? '20px' : theme.radius === 'soft' ? '14px' : '12px';
 
-      case 'cyberpunk':
-        return `
-          :root, html, body, ._aa4d {
-            --ig-primary-background: 11, 13, 20 !important;
-            --ig-secondary-background: 16, 19, 29 !important;
-            --ig-elevated-background: 22, 27, 40 !important;
-            --ig-highlight-background: 30, 36, 54 !important;
-            --ig-separator: 38, 48, 72 !important;
-            --ig-primary-button: 0, 195, 255 !important;
-            background-color: #0b0d14 !important;
-          }
-        `;
+      const roleHex: Record<string, string> = {
+        background: c.background,
+        surface: c.surface,
+        elevated: c.elevated,
+        highlight: c.highlight,
+        separator: c.separator,
+        textPrimary: c.textPrimary,
+        textSecondary: c.textSecondary,
+        textTertiary: tertiaryHex,
+        link: c.link,
+        accent: c.accent,
+        accentHover: hoverHex,
+        accentPressed: pressedHex,
+        buttonText: c.accentText,
+        badge: badgeHex,
+        focus: focusHex,
+      };
 
-      case 'sunset':
-        return `
-          :root, html, body, ._aa4d {
-            --ig-primary-background: 20, 15, 18 !important;
-            --ig-secondary-background: 28, 20, 25 !important;
-            --ig-elevated-background: 38, 27, 34 !important;
-            --ig-highlight-background: 48, 34, 42 !important;
-            --ig-separator: 62, 44, 54 !important;
-            --ig-primary-button: 245, 133, 41 !important;
-            background-color: #140f12 !important;
-          }
-        `;
+      const decls: string[] = [`color-scheme: ${theme.base};`];
 
-      case 'sakura':
-        return `
-          :root, html, body, ._aa4d {
-            --ig-primary-background: 20, 16, 19 !important;
-            --ig-secondary-background: 28, 22, 26 !important;
-            --ig-elevated-background: 38, 30, 35 !important;
-            --ig-highlight-background: 49, 38, 45 !important;
-            --ig-separator: 64, 48, 57 !important;
-            --ig-primary-button: 232, 116, 154 !important;
-            background-color: #141013 !important;
-          }
-        `;
+      for (const tok of DISCOVERED_IG_TOKENS) {
+        if (tok.name === '--ig-input-border-radius') {
+          decls.push(`${tok.name}: ${radiusPx};`);
+          continue;
+        }
+        if (tok.role === 'unmapped') continue;
+        const hex = roleHex[tok.role];
+        if (!hex) continue;
 
-      case 'default':
-      default:
-        return '';
+        if (tok.format === 'rgb_triplet') {
+          decls.push(`${tok.name}: ${hexToTriplet(hex)};`);
+        } else if (tok.format === 'rgb_space') {
+          decls.push(`${tok.name}: ${hexToSpaceTriplet(hex)};`);
+        } else if (tok.format === 'rgba_quad') {
+          const alpha = tok.name === '--ig-hover-overlay' ? '0.08' : '0.84';
+          decls.push(`${tok.name}: ${hexToTriplet(hex)}, ${alpha};`);
+        } else if (tok.format === 'css_color') {
+          const [r, g, b] = hexToRgb(hex);
+          decls.push(`${tok.name}: rgba(${r}, ${g}, ${b}, 0.95);`);
+        }
+      }
+
+      chunks.push(`${IG_ROOT_THEME_SELECTORS} {\n  ${decls.join('\n  ')}\n}`);
+      chunks.push(
+        `html, body {\n  background-color: rgb(var(--ig-primary-background));\n  color: rgb(var(--ig-primary-text));\n}`
+      );
+
+      // Optional bundled Arabic / system font override
+      if (theme.font === 'plex-arabic' && typeof chrome !== 'undefined' && chrome.runtime?.getURL) {
+        const regUrl = chrome.runtime.getURL('sidepanel/fonts/IBMPlexSansArabic-Regular.woff2');
+        const medUrl = chrome.runtime.getURL('sidepanel/fonts/IBMPlexSansArabic-Medium.woff2');
+        const semiUrl = chrome.runtime.getURL('sidepanel/fonts/IBMPlexSansArabic-SemiBold.woff2');
+        chunks.push(`
+@font-face { font-family: "SocialMod Plex Arabic"; font-weight: 400; font-display: swap; src: url("${regUrl}") format("woff2"); }
+@font-face { font-family: "SocialMod Plex Arabic"; font-weight: 500; font-display: swap; src: url("${medUrl}") format("woff2"); }
+@font-face { font-family: "SocialMod Plex Arabic"; font-weight: 600 700; font-display: swap; src: url("${semiUrl}") format("woff2"); }
+body, button, input, textarea {
+  font-family: "SocialMod Plex Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}`);
+      } else if (theme.font === 'system') {
+        chunks.push(`
+body, button, input, textarea {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}`);
+      }
+
+      if (theme.fontScale && theme.fontScale !== 1) {
+        const pct = Math.round(Math.max(0.9, Math.min(1.2, theme.fontScale)) * 100);
+        chunks.push(`html { font-size: ${pct}%; }`);
+      }
+
+      if (theme.radius === 'soft' || theme.radius === 'round') {
+        const cardR = theme.radius === 'round' ? '20px' : '12px';
+        const btnR = theme.radius === 'round' ? '999px' : '10px';
+        chunks.push(`
+article, [role="dialog"] > div { border-radius: ${cardR}; }
+main button, [role="button"] { border-radius: ${btnR}; }`);
+      }
+
+      if (theme.density === 'compact') {
+        chunks.push(`
+main article { margin-bottom: 10px; padding-bottom: 10px; }`);
+      }
+
+      if (theme.contrast === 'high') {
+        chunks.push(`
+article, [role="dialog"] > div { outline: 1px solid rgb(var(--ig-separator)); }
+a:focus-visible, button:focus-visible, [role="button"]:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid ${c.accent};
+  outline-offset: 2px;
+}`);
+      }
     }
+
+    // Per-element extras (Section 8b.2 — all off by default)
+    if (extras) {
+      if (extras.hideLikeCounts) {
+        chunks.push(`
+a[href$="/liked_by/"], section a[href*="/liked_by/"] {
+  display: none !important;
+}`);
+      }
+      if (extras.roundedMedia) {
+        chunks.push(`
+article video, article img[srcset] {
+  border-radius: 12px;
+}`);
+      }
+      if (extras.largerCaptions) {
+        chunks.push(`
+article h1, article ul li span, [role="dialog"] ul li span {
+  font-size: 15px;
+  line-height: 1.55;
+}`);
+      }
+      if (extras.accentStoryRings) {
+        chunks.push(`
+canvas[height][width] {
+  filter: hue-rotate(0deg);
+}
+div[role="menuitem"] canvas, button canvas {
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgb(var(--ig-primary-button));
+}`);
+      }
+      if (extras.reduceMotion) {
+        chunks.push(`
+*, *::before, *::after {
+  animation-duration: 0.001ms !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}`);
+      }
+    }
+
+    return chunks.join('\n\n');
   }
 }

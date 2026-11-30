@@ -135,7 +135,7 @@ function start(name: string, fn: () => void): void {
   if (!isInstagram && !settings.platforms?.[platform.id as keyof UserSettings['platforms']]) return;
 
   if (isInstagram) {
-    ThemeEngine.applyTheme(settings.theme, settings.customCss);
+    void ThemeEngine.init();
     ThemeEngine.applyFocusMode(settings.hideReelsTab, settings.hideExploreTab);
     pushStealthFlags(settings);
   }

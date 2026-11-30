@@ -1,7 +1,7 @@
 import { SettingsManager } from '../core/settings';
 import { CommentBank } from '../radar/comment-bank';
 import { RadarVault } from '../radar/vault';
-import type { Language, ThemePreset, UserSettings } from '../types';
+import type { Language, UserSettings } from '../types';
 import { ActiveTabTracker } from './active-tab';
 import { PanelBridge } from './bridge-panel';
 import {
@@ -550,30 +550,23 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     );
 
-    const themePresets: Array<[ThemePreset, CopyKey]> = [
-      ['default', 'thDefault'],
-      ['amoled', 'thAmoled'],
-      ['tokyo_night', 'thTokyo'],
-      ['cyberpunk', 'thMidnight'],
-      ['sunset', 'thDusk'],
-      ['sakura', 'thRose'],
-    ];
-    for (const [preset, labelKey] of themePresets) {
-      items.push({
-        id: `act:theme:${preset}`,
-        group: 'actions',
-        titleAr: `${UI_COPY.ar.cmdActThemePrefix} ${UI_COPY.ar[labelKey]}`,
-        titleEn: `${UI_COPY.en.cmdActThemePrefix} ${UI_COPY.en[labelKey]}`,
-        run: () => {
-          void SettingsManager.set({ theme: preset });
-          toast.showKey('appliedCss', 'success');
-        },
-      });
-    }
-
     return items;
   };
   palette.setStaticItems(buildCommandIndex());
+
+  // Dynamic Command Palette provider for all built-in + custom Instagram themes
+  palette.registerProvider(() =>
+    settingsCtrl.getAllThemes().map((th) => ({
+      id: `act:theme:${th.id}`,
+      group: 'actions' as const,
+      titleAr: `${UI_COPY.ar.cmdActThemePrefix} ${th.name.ar}`,
+      titleEn: `${UI_COPY.en.cmdActThemePrefix} ${th.name.en}`,
+      run: () => {
+        void SettingsManager.set({ theme: th.id });
+        toast.showKey('appliedCss', 'success');
+      },
+    }))
+  );
 
   // Context chip & bridge reload state rendering
   const renderContextChip = () => {

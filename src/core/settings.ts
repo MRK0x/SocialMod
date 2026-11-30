@@ -8,10 +8,16 @@ function mergeSettings(raw?: Partial<UserSettings> | null): UserSettings {
   const se = (s.extras && typeof s.extras === 'object' ? s.extras : {}) as Partial<UserSettings['extras']>;
   const dr = DEFAULT_SETTINGS.radar;
   const sr = (s.radar && typeof s.radar === 'object' ? s.radar : {}) as Partial<UserSettings['radar']>;
+  const dts = DEFAULT_SETTINGS.themeSchedule;
+  const sts = (s.themeSchedule && typeof s.themeSchedule === 'object' ? s.themeSchedule : {}) as Partial<UserSettings['themeSchedule']>;
+  const dte = DEFAULT_SETTINGS.themeExtras;
+  const ste = (s.themeExtras && typeof s.themeExtras === 'object' ? s.themeExtras : {}) as Partial<UserSettings['themeExtras']>;
 
   return {
     ...DEFAULT_SETTINGS,
     ...s,
+    themeSchedule: { ...dts, ...sts },
+    themeExtras: { ...dte, ...ste },
     ai: { ...DEFAULT_SETTINGS.ai, ...(s.ai && typeof s.ai === 'object' ? s.ai : {}) },
     platforms: { ...DEFAULT_SETTINGS.platforms, ...(s.platforms && typeof s.platforms === 'object' ? s.platforms : {}) },
     policy: {

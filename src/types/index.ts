@@ -1,6 +1,30 @@
 export type Language = 'ar' | 'en';
 
-export type ThemePreset = 'default' | 'amoled' | 'cyberpunk' | 'tokyo_night' | 'sunset' | 'sakura' | 'custom';
+export type ThemePreset =
+  | 'default'
+  | 'amoled'
+  | 'cyberpunk'
+  | 'tokyo_night'
+  | 'sunset'
+  | 'sakura'
+  | 'custom'
+  | (string & {});
+
+export interface ThemeScheduleSettings {
+  mode: 'off' | 'system' | 'time';
+  light: string;
+  dark: string;
+  from: string;
+  to: string;
+}
+
+export interface ThemeExtrasSettings {
+  hideLikeCounts: boolean;
+  roundedMedia: boolean;
+  largerCaptions: boolean;
+  accentStoryRings: boolean;
+  reduceMotion: boolean;
+}
 
 /** Content policy: the "algorithm" the user controls (see ROADMAP.md). */
 export interface PolicySettings {
@@ -201,6 +225,8 @@ export interface UserSettings {
   blockAds: boolean;
   blockSuggestedPosts: boolean;
   theme: ThemePreset;
+  themeSchedule: ThemeScheduleSettings;
+  themeExtras: ThemeExtrasSettings;
   customCss: string;
   enableDownload: boolean;
   imageDownload: boolean;
@@ -238,6 +264,20 @@ export const DEFAULT_SETTINGS: UserSettings = {
   blockAds: true,
   blockSuggestedPosts: false,
   theme: 'default',
+  themeSchedule: {
+    mode: 'off',
+    light: 'paper',
+    dark: 'amoled',
+    from: '07:00',
+    to: '19:00',
+  },
+  themeExtras: {
+    hideLikeCounts: false,
+    roundedMedia: false,
+    largerCaptions: false,
+    accentStoryRings: false,
+    reduceMotion: false,
+  },
   customCss: '',
   enableDownload: true,
   imageDownload: true,
