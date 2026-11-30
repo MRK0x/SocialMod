@@ -287,6 +287,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message?.action === 'OPENROUTER_MODELS') {
+    fetch('https://openrouter.ai/api/v1/models')
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`OpenRouter model list (${res.status})`);
+        const data = await res.json();
+        sendResponse({ ok: true, models: Array.isArray(data?.data) ? data.data : [] });
+      })
+      .catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
+    return true;
+  }
+
   // Gemini key picked up on aistudio.google.com after the user confirmed it
   if (message?.action === 'GEMINI_KEY_CAPTURED' && typeof message.key === 'string') {
     (async () => {

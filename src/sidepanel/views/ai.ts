@@ -372,10 +372,9 @@ export async function initAiView(
     modelHintMode = 'loading';
     renderModelHint();
     try {
-      const res = await fetch('https://openrouter.ai/api/v1/models');
-      if (!res.ok) throw new Error(String(res.status));
-      const data = await res.json();
-      const models: any[] = Array.isArray(data?.data) ? data.data : [];
+      const res = await chrome.runtime.sendMessage({ action: 'OPENROUTER_MODELS' });
+      if (!res?.ok) throw new Error(res?.error || 'failed');
+      const models: any[] = Array.isArray(res.models) ? res.models : [];
       const rows = models
         .filter((m) => typeof m?.id === 'string')
         .map((m) => {

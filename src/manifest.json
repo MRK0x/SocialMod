@@ -92,7 +92,9 @@
         "popup/style.css",
         "sidepanel/index.html",
         "sidepanel/main.js",
-        "sidepanel/style.css"
+        "sidepanel/tokens.css",
+        "sidepanel/style.css",
+        "sidepanel/fonts/*"
       ],
       "matches": [
         "https://*.instagram.com/*",

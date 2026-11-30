@@ -11,6 +11,7 @@ if (fs.existsSync(outdir)) {
 fs.mkdirSync(outdir, { recursive: true });
 fs.mkdirSync(path.join(outdir, 'popup'), { recursive: true });
 fs.mkdirSync(path.join(outdir, 'sidepanel'), { recursive: true });
+fs.mkdirSync(path.join(outdir, 'sidepanel', 'fonts'), { recursive: true });
 fs.mkdirSync(path.join(outdir, 'icons'), { recursive: true });
 fs.mkdirSync(path.join(outdir, 'offscreen'), { recursive: true });
 
@@ -42,7 +43,11 @@ fs.copyFileSync('src/mcp/tools.json', 'companion/socialmod-mcp/tools.json');
 fs.copyFileSync('src/popup/index.html', path.join(outdir, 'popup', 'index.html'));
 fs.copyFileSync('src/popup/style.css', path.join(outdir, 'popup', 'style.css'));
 fs.copyFileSync('src/sidepanel/index.html', path.join(outdir, 'sidepanel', 'index.html'));
+fs.copyFileSync('src/sidepanel/tokens.css', path.join(outdir, 'sidepanel', 'tokens.css'));
 fs.copyFileSync('src/sidepanel/style.css', path.join(outdir, 'sidepanel', 'style.css'));
+for (const fontFile of fs.readdirSync('src/sidepanel/fonts')) {
+  fs.copyFileSync(path.join('src/sidepanel/fonts', fontFile), path.join(outdir, 'sidepanel', 'fonts', fontFile));
+}
 fs.copyFileSync('src/offscreen/offscreen.html', path.join(outdir, 'offscreen', 'offscreen.html'));
 
 // onnxruntime-web WebAssembly runtime for Clean Audio (code must ship inside the extension: MV3)

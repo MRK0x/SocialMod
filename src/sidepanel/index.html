@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-panel-theme="dark" data-density="comfortable">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SocialMod</title>
+  <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -11,7 +12,7 @@
     <header class="sp-header">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="3" width="18" height="18" rx="5"/>
             <polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none"/>
           </svg>
@@ -24,6 +25,27 @@
           <span class="context-dot" id="context-dot"></span>
           <span class="context-text" id="context-text"></span>
         </div>
+
+        <button id="btn-cmd-palette" class="cmd-trigger-btn" type="button" data-i18n-aria="cmdSearchAria" data-i18n-title="cmdSearchAria">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"/>
+            <path d="m20 20-3.5-3.5"/>
+          </svg>
+          <kbd class="ui-kbd cmd-kbd-hint">Ctrl+K</kbd>
+        </button>
+
+        <div class="popover-anchor">
+          <button id="btn-panel-appearance" class="icon-btn" type="button" aria-haspopup="dialog" aria-expanded="false" data-i18n-aria="panelAppAria" data-i18n-title="panelAppAria">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2Z"/>
+              <circle cx="8" cy="11" r="1" fill="currentColor"/>
+              <circle cx="11" cy="7.5" r="1" fill="currentColor"/>
+              <circle cx="15.5" cy="8.5" r="1" fill="currentColor"/>
+            </svg>
+          </button>
+          <div id="panel-appearance-popover" class="sp-popover" role="dialog" hidden></div>
+        </div>
+
         <button id="lang-toggle-btn" class="pill-toggle" type="button" data-i18n-aria="langSwitchAria">EN</button>
       </div>
     </header>
@@ -31,7 +53,7 @@
     <div class="sp-body">
       <nav class="sp-rail" id="sp-rail" role="tablist">
         <button class="rail-btn" id="rail-btn-now" data-view="now" type="button" role="tab" aria-controls="view-now" data-i18n-aria="navNow" data-i18n-title="navNow">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="9"/>
             <polygon points="10 8.5 16 12 10 15.5 10 8.5" fill="currentColor" stroke="none"/>
           </svg>
@@ -39,34 +61,34 @@
         </button>
 
         <button class="rail-btn" id="rail-btn-radar" data-view="radar" type="button" role="tab" aria-controls="view-radar" data-i18n-aria="navRadar" data-i18n-title="navRadar">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
             <circle cx="12" cy="12" r="9" opacity=".45"/>
             <circle cx="12" cy="12" r="5" opacity=".75"/>
             <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/>
-            <path d="M12 12L18.3 5.7"/>
+            <path d="M12 12 18.3 5.7"/>
           </svg>
           <span class="rail-label" data-i18n="navRadar"></span>
         </button>
 
         <button class="rail-btn" id="rail-btn-stories" data-view="stories" type="button" role="tab" aria-controls="view-stories" data-i18n-aria="navStories" data-i18n-title="navStories">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/>
             <circle cx="12" cy="12" r="3"/>
           </svg>
           <span class="rail-label" data-i18n="navStories"></span>
         </button>
 
         <button class="rail-btn" id="rail-btn-library" data-view="library" type="button" role="tab" aria-controls="view-library" data-i18n-aria="navLibrary" data-i18n-title="navLibrary">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/>
           </svg>
           <span class="rail-badge" id="rail-badge-library" hidden></span>
           <span class="rail-label" data-i18n="navLibrary"></span>
         </button>
 
         <button class="rail-btn" id="rail-btn-create" data-view="create" type="button" role="tab" aria-controls="view-create" data-i18n-aria="navCreate" data-i18n-title="navCreate">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="3" width="18" height="18" rx="4"/>
             <path d="M12 8v8M8 12h8"/>
           </svg>
@@ -74,21 +96,21 @@
         </button>
 
         <button class="rail-btn" id="rail-btn-ai" data-view="ai" type="button" role="tab" aria-controls="view-ai" data-i18n-aria="navAi" data-i18n-title="navAi">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3c.5 3.6 2.1 5.2 5.7 5.7-3.6.5-5.2 2.1-5.7 5.7-.5-3.6-2.1-5.2-5.7-5.7 3.6-.5 5.2-2.1 5.7-5.7z"/>
-            <path d="M18.5 14.5c.25 1.7 1 2.45 2.7 2.7-1.7.25-2.45 1-2.7 2.7-.25-1.7-1-2.45-2.7-2.7 1.7-.25 2.45-1 2.7-2.7z"/>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3c.5 3.6 2.1 5.2 5.7 5.7-3.6.5-5.2 2.1-5.7 5.7-.5-3.6-2.1-5.2-5.7-5.7 3.6-.5 5.2-2.1 5.7-5.7Z"/>
+            <path d="M18.5 14.5c.25 1.7 1 2.45 2.7 2.7-1.7.25-2.45 1-2.7 2.7-.25-1.7-1-2.45-2.7-2.7 1.7-.25 2.45-1 2.7-2.7Z"/>
           </svg>
           <span class="rail-label" data-i18n="navAi"></span>
         </button>
 
         <button class="rail-btn" id="rail-btn-settings" data-view="settings" type="button" role="tab" aria-controls="view-settings" data-i18n-aria="navSettings" data-i18n-title="navSettings">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="4" y1="6" x2="20" y2="6"/>
             <line x1="4" y1="12" x2="20" y2="12"/>
             <line x1="4" y1="18" x2="20" y2="18"/>
-            <circle cx="9" cy="6" r="2" fill="var(--bg-base)"/>
-            <circle cx="15" cy="12" r="2" fill="var(--bg-base)"/>
-            <circle cx="10" cy="18" r="2" fill="var(--bg-base)"/>
+            <circle cx="9" cy="6" r="2" fill="currentColor"/>
+            <circle cx="15" cy="12" r="2" fill="currentColor"/>
+            <circle cx="10" cy="18" r="2" fill="currentColor"/>
           </svg>
           <span class="rail-label" data-i18n="navSettings"></span>
         </button>
@@ -136,12 +158,6 @@
 
         <!-- 4. Library -->
         <section class="sp-view" id="view-library" role="tabpanel" aria-labelledby="rail-btn-library">
-          <div class="subtab-bar" id="library-tablist" role="tablist">
-            <button type="button" class="subtab-btn active" role="tab" id="lib-tab-tools" data-lib-tab="tools" aria-controls="lib-pane-tools" data-i18n="subToolsVault"></button>
-            <button type="button" class="subtab-btn" role="tab" id="lib-tab-bank" data-lib-tab="bank" aria-controls="lib-pane-bank" data-i18n="subCommentBank"></button>
-            <button type="button" class="subtab-btn" role="tab" id="lib-tab-history" data-lib-tab="history" aria-controls="lib-pane-history" data-i18n="subHistory"></button>
-          </div>
-
           <div class="stat-strip">
             <div class="stat-pill">
               <span class="stat-pill-num" id="lib-stat-tools">0</span>
@@ -155,6 +171,12 @@
               <span class="stat-pill-num" id="lib-stat-reports">0</span>
               <span class="stat-pill-lbl" data-i18n="statScannedPosts"></span>
             </div>
+          </div>
+
+          <div class="subtab-bar" id="library-tablist" role="tablist">
+            <button type="button" class="subtab-btn active" role="tab" id="lib-tab-tools" data-lib-tab="tools" aria-controls="lib-pane-tools" data-i18n="subToolsVault"></button>
+            <button type="button" class="subtab-btn" role="tab" id="lib-tab-bank" data-lib-tab="bank" aria-controls="lib-pane-bank" data-i18n="subCommentBank"></button>
+            <button type="button" class="subtab-btn" role="tab" id="lib-tab-history" data-lib-tab="history" aria-controls="lib-pane-history" data-i18n="subHistory"></button>
           </div>
 
           <div class="subpane active" id="lib-pane-tools" role="tabpanel" aria-labelledby="lib-tab-tools">
@@ -348,6 +370,14 @@
 
         <!-- 7. Settings (Complete Sections 3.1, 3.2, 3.3, 3.5, 3.6, 3.7) -->
         <section class="sp-view" id="view-settings" role="tabpanel" aria-labelledby="rail-btn-settings">
+          <div class="search-bar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"/>
+              <path d="m20 20-3.5-3.5"/>
+            </svg>
+            <input type="search" id="settings-search-input" class="search-bar-input" autocomplete="off" spellcheck="false" data-i18n-placeholder="settingsSearchPh">
+          </div>
+
           <div class="subtab-bar subtab-grid-6" id="settings-tablist" role="tablist">
             <button type="button" class="subtab-btn active" role="tab" id="set-tab-player" data-set-tab="player" aria-controls="set-pane-player" data-i18n="subPlayer"></button>
             <button type="button" class="subtab-btn" role="tab" id="set-tab-privacy" data-set-tab="privacy" aria-controls="set-pane-privacy" data-i18n="subPrivacy"></button>
@@ -357,8 +387,16 @@
             <button type="button" class="subtab-btn" role="tab" id="set-tab-status" data-set-tab="status" aria-controls="set-pane-status" data-i18n="subStatus"></button>
           </div>
 
+          <div id="settings-search-empty" class="info-card muted" hidden>
+            <p class="info-sub" data-i18n="settingsSearchEmpty"></p>
+          </div>
+
           <!-- 3.1 Player -->
           <div class="subpane active" id="set-pane-player" role="tabpanel" aria-labelledby="set-tab-player">
+            <div class="ui-section-header" data-reset-host="player">
+              <span class="field-label" data-i18n="subPlayer"></span>
+              <div class="reset-slot" data-reset-section="player"></div>
+            </div>
             <div class="card-group">
               <div class="row">
                 <div class="row-text"><span class="row-title" data-i18n="tScrubber"></span><span class="row-sub" data-i18n="dScrubber"></span></div>
@@ -389,6 +427,10 @@
 
           <!-- 3.2 Privacy -->
           <div class="subpane" id="set-pane-privacy" role="tabpanel" aria-labelledby="set-tab-privacy">
+            <div class="ui-section-header" data-reset-host="privacy">
+              <span class="field-label" data-i18n="subPrivacy"></span>
+              <div class="reset-slot" data-reset-section="privacy"></div>
+            </div>
             <div class="card-group">
               <div class="row">
                 <div class="row-text"><span class="row-title" data-i18n="tGhostStory"></span><span class="row-sub" data-i18n="dGhostStory"></span></div>
@@ -427,8 +469,11 @@
 
           <!-- 3.3 Look -->
           <div class="subpane" id="set-pane-look" role="tabpanel" aria-labelledby="set-tab-look">
-            <div class="field">
+            <div class="ui-section-header" data-reset-host="look">
               <span class="field-label" data-i18n="lblTheme"></span>
+              <div class="reset-slot" data-reset-section="look"></div>
+            </div>
+            <div class="field">
               <div class="swatch-grid" id="theme-grid">
                 <button type="button" class="swatch-card" data-theme="default"><span class="dot dot-default"></span><span data-i18n="thDefault"></span></button>
                 <button type="button" class="swatch-card" data-theme="amoled"><span class="dot dot-amoled"></span><span data-i18n="thAmoled"></span></button>
@@ -462,7 +507,10 @@
 
           <!-- 3.6 Filters -->
           <div class="subpane" id="set-pane-filters" role="tabpanel" aria-labelledby="set-tab-filters">
-            <span class="field-label" data-i18n="lblMusicFilter"></span>
+            <div class="ui-section-header" data-reset-host="filters">
+              <span class="field-label" data-i18n="lblMusicFilter"></span>
+              <div class="reset-slot" data-reset-section="filters"></div>
+            </div>
             <div class="card-group">
               <div class="row">
                 <div class="row-text"><span class="row-title" data-i18n="tMusicEnabled"></span><span class="row-sub" data-i18n="dMusicEnabled"></span></div>
@@ -648,7 +696,10 @@
 
           <!-- 3.5 Extras -->
           <div class="subpane" id="set-pane-extras" role="tabpanel" aria-labelledby="set-tab-extras">
-            <span class="field-label" data-i18n="lblRadar"></span>
+            <div class="ui-section-header" data-reset-host="extras">
+              <span class="field-label" data-i18n="lblRadar"></span>
+              <div class="reset-slot" data-reset-section="extras"></div>
+            </div>
             <div class="card-group">
               <div class="row">
                 <div class="row-text"><span class="row-title" data-i18n="tRadarEnabled"></span><span class="row-sub" data-i18n="dRadarEnabled"></span></div>

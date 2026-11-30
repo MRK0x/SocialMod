@@ -424,6 +424,42 @@ const AR_COPY = {
   exportOk: 'تم تصدير الإعدادات (بدون مفاتيح API)',
   importOk: 'تم استيراد الإعدادات',
   importBad: 'ملف غير صالح',
+
+  // Phase 2: SaaS Design System, Appearance, Command Palette & Settings Search/Reset
+  cmdSearchAria: 'البحث السريع والأوامر (Ctrl+K)',
+  cmdPlaceholder: 'ابحث عن قسم، إعداد، أو أمر...',
+  cmdEmpty: 'لا توجد نتائج مطابقة.',
+  cmdGroupViews: 'الأقسام',
+  cmdGroupSettings: 'الإعدادات',
+  cmdGroupActions: 'الأوامر السريعة',
+  cmdHintNavigate: 'للتنقل',
+  cmdHintRun: 'للتنفيذ',
+  cmdHintClose: 'للإغلاق',
+  cmdActStory: 'نشر ستوري الآن',
+  cmdActExportSettings: 'تصدير الإعدادات (JSON)',
+  cmdActPanelDark: 'مظهر اللوحة: داكن',
+  cmdActPanelLight: 'مظهر اللوحة: فاتح',
+  cmdActPanelSystem: 'مظهر اللوحة: تلقائي حسب النظام',
+  cmdActDensityComfort: 'كثافة العرض: مريحة',
+  cmdActDensityCompact: 'كثافة العرض: مضغوطة',
+  cmdActSwitchLang: 'تبديل اللغة (العربية / English)',
+  cmdActThemePrefix: 'تطبيق ثيم إنستقرام:',
+  panelAppAria: 'مظهر اللوحة الجانبية',
+  panelAppTitle: 'تخصيص اللوحة',
+  panelModeLabel: 'الوضع اللوني',
+  panelModeDark: 'داكن',
+  panelModeLight: 'فاتح',
+  panelModeSystem: 'النظام',
+  panelAccentLabel: 'اللون المميز',
+  panelDensityLabel: 'كثافة العناصر',
+  panelDensityComfort: 'مريحة',
+  panelDensityCompact: 'مضغوطة',
+  settingsSearchPh: 'صفِّ الإعدادات بالاسم أو الوصف...',
+  settingsSearchEmpty: 'لا توجد إعدادات تطابق بحثك.',
+  btnResetSection: 'استعادة الافتراضي',
+  btnConfirmReset: 'تأكيد الاستعادة',
+  btnCancel: 'إلغاء',
+  sectionResetDone: 'تمت استعادة الإعدادات الافتراضية لهذا القسم',
 };
 
 export type CopyKey = keyof typeof AR_COPY;
@@ -844,6 +880,42 @@ const EN_COPY: Record<CopyKey, string> = {
   exportOk: 'Settings exported (API keys excluded)',
   importOk: 'Settings imported',
   importBad: 'Invalid file',
+
+  // Phase 2: SaaS Design System, Appearance, Command Palette & Settings Search/Reset
+  cmdSearchAria: 'Quick search and commands (Ctrl+K)',
+  cmdPlaceholder: 'Search views, settings, or actions...',
+  cmdEmpty: 'No matching items found.',
+  cmdGroupViews: 'Views',
+  cmdGroupSettings: 'Settings',
+  cmdGroupActions: 'Quick actions',
+  cmdHintNavigate: 'navigate',
+  cmdHintRun: 'select',
+  cmdHintClose: 'close',
+  cmdActStory: 'Post a story now',
+  cmdActExportSettings: 'Export settings JSON',
+  cmdActPanelDark: 'Panel theme: Dark',
+  cmdActPanelLight: 'Panel theme: Light',
+  cmdActPanelSystem: 'Panel theme: System',
+  cmdActDensityComfort: 'Density: Comfortable',
+  cmdActDensityCompact: 'Density: Compact',
+  cmdActSwitchLang: 'Switch language (English / العربية)',
+  cmdActThemePrefix: 'Switch Instagram theme to',
+  panelAppAria: 'Side panel appearance',
+  panelAppTitle: 'Panel appearance',
+  panelModeLabel: 'Color mode',
+  panelModeDark: 'Dark',
+  panelModeLight: 'Light',
+  panelModeSystem: 'System',
+  panelAccentLabel: 'Accent color',
+  panelDensityLabel: 'Row density',
+  panelDensityComfort: 'Comfortable',
+  panelDensityCompact: 'Compact',
+  settingsSearchPh: 'Filter settings by title or description...',
+  settingsSearchEmpty: 'No settings match your search.',
+  btnResetSection: 'Reset section',
+  btnConfirmReset: 'Confirm reset',
+  btnCancel: 'Cancel',
+  sectionResetDone: 'Section restored to defaults',
 };
 
 export const UI_COPY: Record<Language, Record<CopyKey, string>> = {
@@ -853,6 +925,13 @@ export const UI_COPY: Record<Language, Record<CopyKey, string>> = {
 
 export function formatNum(value: number, lang: Language): string {
   return new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-latn' : 'en-US').format(value);
+}
+
+export function formatCompactNum(value: number, lang: Language): string {
+  return new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-latn' : 'en-US', {
+    notation: Math.abs(value) >= 10_000 ? 'compact' : 'standard',
+    maximumFractionDigits: 1,
+  }).format(value);
 }
 
 export type TabContextKind =

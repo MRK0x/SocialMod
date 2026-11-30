@@ -1,10 +1,13 @@
 import { SettingsManager } from '../core/settings';
 import { CommentBank } from '../radar/comment-bank';
 import { RadarVault } from '../radar/vault';
-import type { Language, UserSettings } from '../types';
+import type { Language, ThemePreset, UserSettings } from '../types';
 import { ActiveTabTracker } from './active-tab';
-import { CopyKey, formatNum, formatTabContext, UI_COPY } from './copy';
+import { CopyKey, formatCompactNum, formatNum, formatTabContext, UI_COPY } from './copy';
 import { FlashController } from './flash';
+import { PanelAppearanceController } from './ui/appearance';
+import { CommandPalette, highlightTargetRow, PaletteItem } from './ui/command-palette';
+import { ToastManager } from './ui/toast';
 import { initAiView } from './views/ai';
 import { initSettingsView, SettingsSubTab } from './views/settings';
 
@@ -27,9 +30,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   const c = (key: CopyKey): string => UI_COPY[lang][key];
 
   const flash = new FlashController(getLang);
+  const toast = new ToastManager(getLang);
   const tabTracker = new ActiveTabTracker();
+  const appearanceCtrl = new PanelAppearanceController(getLang);
+  const palette = new CommandPalette(getLang);
 
   const langBtn = document.getElementById('lang-toggle-btn') as HTMLButtonElement;
+  const cmdTriggerBtn = document.getElementById('btn-cmd-palette') as HTMLButtonElement;
+  const appearanceBtn = document.getElementById('btn-panel-appearance') as HTMLButtonElement;
+  const appearancePopover = document.getElementById('panel-appearance-popover') as HTMLElement;
   const contextChip = document.getElementById('context-chip') as HTMLElement;
   const contextText = document.getElementById('context-text') as HTMLElement;
   const railBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.rail-btn'));
@@ -108,8 +117,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   });
 
-  // Initialize views
-  await Promise.all([tabTracker.init(), RadarVault.init(), CommentBank.init()]);
+  // Initialize appearance, tab tracker, and storage vaults
+  await Promise.all([
+    appearanceCtrl.init(appearanceBtn, appearancePopover),
+    tabTracker.init(),
+    RadarVault.init(),
+    CommentBank.init(),
+  ]);
 
   const aiCtrl = await initAiView(getLang, flash);
 
@@ -120,6 +134,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   ) => {
     if (!PANEL_VIEWS.includes(view)) return;
     activeView = view;
+    appearanceCtrl.closePopover();
     railBtns.forEach((btn) => {
       const on = btn.dataset.view === view;
       btn.classList.toggle('active', on);
@@ -147,6 +162,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const settingsCtrl = await initSettingsView({
     getLang,
     flash,
+    toast,
     tabTracker,
     navigateTo: (view, subTab) => navigateTo(view, subTab, true),
     onSettingsImported: () => {
@@ -191,7 +207,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   });
 
-  // Phase 1 quick-jump buttons on Now / Radar / Stories / Create
+  // Quick-jump buttons
   document.getElementById('btn-now-settings')?.addEventListener('click', () => navigateTo('settings', 'player'));
   document.getElementById('btn-now-ai')?.addEventListener('click', () => navigateTo('ai'));
   document.getElementById('btn-radar-settings')?.addEventListener('click', () => navigateTo('settings', 'extras'));
@@ -202,6 +218,190 @@ document.addEventListener('DOMContentLoaded', async () => {
     void settingsCtrl.openStoryComposer(createMsg);
   });
 
+  cmdTriggerBtn.addEventListener('click', () => palette.open());
+
+  // ── Command Palette Indexing (Views, Settings in AR+EN, Quick Actions) ───
+  const buildCommandIndex = (): PaletteItem[] => {
+    const items: PaletteItem[] = [];
+
+    const viewEntries: Array<{ id: PanelViewId; sub?: LibrarySubTab | SettingsSubTab; key: CopyKey; parentKey?: CopyKey }> = [
+      { id: 'now', key: 'navNow' },
+      { id: 'radar', key: 'navRadar' },
+      { id: 'stories', key: 'navStories' },
+      { id: 'library', sub: 'tools', key: 'subToolsVault', parentKey: 'navLibrary' },
+      { id: 'library', sub: 'bank', key: 'subCommentBank', parentKey: 'navLibrary' },
+      { id: 'library', sub: 'history', key: 'subHistory', parentKey: 'navLibrary' },
+      { id: 'create', key: 'navCreate' },
+      { id: 'ai', key: 'navAi' },
+      { id: 'settings', sub: 'player', key: 'subPlayer', parentKey: 'navSettings' },
+      { id: 'settings', sub: 'privacy', key: 'subPrivacy', parentKey: 'navSettings' },
+      { id: 'settings', sub: 'look', key: 'subLook', parentKey: 'navSettings' },
+      { id: 'settings', sub: 'filters', key: 'subFilters', parentKey: 'navSettings' },
+      { id: 'settings', sub: 'extras', key: 'subExtras', parentKey: 'navSettings' },
+      { id: 'settings', sub: 'status', key: 'subStatus', parentKey: 'navSettings' },
+    ];
+
+    for (const v of viewEntries) {
+      items.push({
+        id: `view:${v.id}:${v.sub || 'root'}`,
+        group: 'views',
+        titleAr: v.parentKey ? `${UI_COPY.ar[v.parentKey]} · ${UI_COPY.ar[v.key]}` : UI_COPY.ar[v.key],
+        titleEn: v.parentKey ? `${UI_COPY.en[v.parentKey]} · ${UI_COPY.en[v.key]}` : UI_COPY.en[v.key],
+        run: () => navigateTo(v.id, v.sub),
+      });
+    }
+
+    // Index all Settings rows by their bilingual [data-i18n] keys
+    const subTabMeta: Array<[SettingsSubTab, CopyKey]> = [
+      ['player', 'subPlayer'],
+      ['privacy', 'subPrivacy'],
+      ['look', 'subLook'],
+      ['filters', 'subFilters'],
+      ['extras', 'subExtras'],
+    ];
+    for (const [subId, subKey] of subTabMeta) {
+      const pane = document.getElementById(`set-pane-${subId}`);
+      if (!pane) continue;
+      pane.querySelectorAll<HTMLElement>('.row, .info-card, :scope > .field').forEach((row, rIdx) => {
+        const titleEl = row.querySelector<HTMLElement>('.row-title[data-i18n], .info-title[data-i18n], .field-label[data-i18n]');
+        if (!titleEl?.dataset.i18n) return;
+        const tKey = titleEl.dataset.i18n as CopyKey;
+        if (!(tKey in UI_COPY.ar)) return;
+        const subEl = row.querySelector<HTMLElement>('.row-sub[data-i18n], .info-sub[data-i18n]');
+        const sKey = subEl?.dataset.i18n as CopyKey | undefined;
+        items.push({
+          id: `setting:${subId}:${tKey}:${rIdx}`,
+          group: 'settings',
+          titleAr: UI_COPY.ar[tKey],
+          titleEn: UI_COPY.en[tKey],
+          subAr: sKey && sKey in UI_COPY.ar ? UI_COPY.ar[sKey] : UI_COPY.ar[subKey],
+          subEn: sKey && sKey in UI_COPY.en ? UI_COPY.en[sKey] : UI_COPY.en[subKey],
+          run: () => {
+            settingsCtrl.clearSearch();
+            navigateTo('settings', subId);
+            window.setTimeout(() => highlightTargetRow(row), 40);
+          },
+        });
+      });
+    }
+
+    // Index AI view controls
+    const aiView = document.getElementById('view-ai');
+    aiView?.querySelectorAll<HTMLElement>('.info-card, .row, :scope > .field').forEach((row, rIdx) => {
+      const i18nNode = row.querySelector<HTMLElement>('.row-title[data-i18n], .info-title[data-i18n], .field-label[data-i18n]');
+      const plainTitle = row.querySelector<HTMLElement>('.info-title')?.textContent?.trim() || '';
+      const tKey = i18nNode?.dataset.i18n as CopyKey | undefined;
+      if (!tKey && !plainTitle) return;
+      const titleAr = tKey && tKey in UI_COPY.ar ? UI_COPY.ar[tKey] : plainTitle;
+      const titleEn = tKey && tKey in UI_COPY.en ? UI_COPY.en[tKey] : plainTitle;
+      items.push({
+        id: `ai:${rIdx}`,
+        group: 'settings',
+        titleAr,
+        titleEn,
+        subAr: UI_COPY.ar.navAi,
+        subEn: UI_COPY.en.navAi,
+        run: () => {
+          navigateTo('ai');
+          window.setTimeout(() => highlightTargetRow(row), 40);
+        },
+      });
+    });
+
+    // Quick actions
+    const toggleLanguage = async () => {
+      lang = lang === 'ar' ? 'en' : 'ar';
+      applyLocale();
+      await SettingsManager.set({ language: lang });
+    };
+
+    items.push(
+      {
+        id: 'act:story',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActStory,
+        titleEn: UI_COPY.en.cmdActStory,
+        run: () => {
+          navigateTo('create');
+          void settingsCtrl.openStoryComposer(createMsg);
+        },
+      },
+      {
+        id: 'act:export-settings',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActExportSettings,
+        titleEn: UI_COPY.en.cmdActExportSettings,
+        run: () => settingsCtrl.exportSettingsJson(),
+      },
+      {
+        id: 'act:panel-dark',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActPanelDark,
+        titleEn: UI_COPY.en.cmdActPanelDark,
+        run: () => void appearanceCtrl.setPatch({ mode: 'dark' }),
+      },
+      {
+        id: 'act:panel-light',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActPanelLight,
+        titleEn: UI_COPY.en.cmdActPanelLight,
+        run: () => void appearanceCtrl.setPatch({ mode: 'light' }),
+      },
+      {
+        id: 'act:panel-system',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActPanelSystem,
+        titleEn: UI_COPY.en.cmdActPanelSystem,
+        run: () => void appearanceCtrl.setPatch({ mode: 'system' }),
+      },
+      {
+        id: 'act:density-comfort',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActDensityComfort,
+        titleEn: UI_COPY.en.cmdActDensityComfort,
+        run: () => void appearanceCtrl.setPatch({ density: 'comfortable' }),
+      },
+      {
+        id: 'act:density-compact',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActDensityCompact,
+        titleEn: UI_COPY.en.cmdActDensityCompact,
+        run: () => void appearanceCtrl.setPatch({ density: 'compact' }),
+      },
+      {
+        id: 'act:switch-lang',
+        group: 'actions',
+        titleAr: UI_COPY.ar.cmdActSwitchLang,
+        titleEn: UI_COPY.en.cmdActSwitchLang,
+        run: () => void toggleLanguage(),
+      }
+    );
+
+    const themePresets: Array<[ThemePreset, CopyKey]> = [
+      ['default', 'thDefault'],
+      ['amoled', 'thAmoled'],
+      ['tokyo_night', 'thTokyo'],
+      ['cyberpunk', 'thMidnight'],
+      ['sunset', 'thDusk'],
+      ['sakura', 'thRose'],
+    ];
+    for (const [preset, labelKey] of themePresets) {
+      items.push({
+        id: `act:theme:${preset}`,
+        group: 'actions',
+        titleAr: `${UI_COPY.ar.cmdActThemePrefix} ${UI_COPY.ar[labelKey]}`,
+        titleEn: `${UI_COPY.en.cmdActThemePrefix} ${UI_COPY.en[labelKey]}`,
+        run: () => {
+          void SettingsManager.set({ theme: preset });
+          toast.showKey('appliedCss', 'success');
+        },
+      });
+    }
+
+    return items;
+  };
+  palette.setStaticItems(buildCommandIndex());
+
   // Context chip rendering
   const renderContextChip = () => {
     const snap = tabTracker.get();
@@ -210,16 +410,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   };
   tabTracker.onChange(renderContextChip);
 
-  // Rail badges & Library stat strip (storage-backed RadarVault + CommentBank)
+  // Rail badges & Library stat strip
   const renderStorageCounts = () => {
     const toolsCount = RadarVault.getTools().length;
     const bankCount = CommentBank.getTotalCount();
     const reportsCount = RadarVault.getReports().length;
     const badgeTotal = toolsCount + bankCount;
 
-    libStatTools.textContent = formatNum(toolsCount, lang);
-    libStatBank.textContent = formatNum(bankCount, lang);
-    libStatReports.textContent = formatNum(reportsCount, lang);
+    libStatTools.textContent = formatCompactNum(toolsCount, lang);
+    libStatBank.textContent = formatCompactNum(bankCount, lang);
+    libStatReports.textContent = formatCompactNum(reportsCount, lang);
 
     if (badgeTotal > 0) {
       railBadgeLibrary.hidden = false;
@@ -232,7 +432,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   RadarVault.onChange(renderStorageCounts);
   CommentBank.onChange(renderStorageCounts);
 
-  // Full-surface locale re-renderer (zero baked strings)
   function applyLocale() {
     const isAr = lang === 'ar';
     document.documentElement.lang = lang;
@@ -258,6 +457,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     renderContextChip();
     renderStorageCounts();
+    appearanceCtrl.applyLocale();
+    palette.applyLocale();
+    toast.applyLocale();
     aiCtrl.applyLocale();
     settingsCtrl.applyLocale();
     flash.rerenderAll();
@@ -269,7 +471,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     await SettingsManager.set({ language: lang });
   });
 
-  // Live sync whenever settings change in another context (content script, popup, etc.)
   SettingsManager.onChange((nextSettings: UserSettings) => {
     const nextLang: Language = nextSettings.language === 'en' ? 'en' : 'ar';
     const langChanged = nextLang !== lang;
@@ -281,7 +482,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   });
 
-  // Listen to background `SIDE_PANEL_SHOW` requests
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg?.action === 'SIDE_PANEL_SHOW' && typeof msg.view === 'string') {
       navigateTo(msg.view as PanelViewId, msg.subTab, true);

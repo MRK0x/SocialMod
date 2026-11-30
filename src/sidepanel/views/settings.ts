@@ -21,9 +21,11 @@ import {
 import { ActiveTabTracker } from '../active-tab';
 import { CopyKey, formatNum, PLATFORM_NAMES, UI_COPY } from '../copy';
 import { FlashController } from '../flash';
+import { ToastManager } from '../ui/toast';
 import { AI_PROVIDERS } from './ai';
 
 export type SettingsSubTab = 'player' | 'privacy' | 'look' | 'filters' | 'extras' | 'status';
+type ResettableSection = 'player' | 'privacy' | 'look' | 'filters' | 'extras';
 
 const SETTINGS_SUBTABS: SettingsSubTab[] = ['player', 'privacy', 'look', 'filters', 'extras', 'status'];
 const SETTINGS_TAB_STORAGE = 'sidepanelSettingsTab';
@@ -38,6 +40,7 @@ type ReelsCodeNotice = 'set' | 'unset' | 'too_short';
 export interface SettingsViewOptions {
   getLang: () => Language;
   flash: FlashController;
+  toast: ToastManager;
   tabTracker: ActiveTabTracker;
   navigateTo: (view: 'stories' | 'library', subTab?: 'tools' | 'bank' | 'history') => void;
   onSettingsImported: () => void;
@@ -48,11 +51,13 @@ export interface SettingsViewController {
   syncFromSettings: (settings: UserSettings, forceInputs?: boolean) => void;
   setViewActive: (active: boolean) => void;
   showSubTab: (subTab: SettingsSubTab, persist?: boolean) => void;
+  clearSearch: () => void;
+  exportSettingsJson: () => void;
   openStoryComposer: (feedbackEl: HTMLElement | null) => Promise<void>;
 }
 
 export async function initSettingsView(opts: SettingsViewOptions): Promise<SettingsViewController> {
-  const { getLang, flash, tabTracker, navigateTo, onSettingsImported } = opts;
+  const { getLang, flash, toast, tabTracker, navigateTo, onSettingsImported } = opts;
   const c = (key: CopyKey): string => UI_COPY[getLang()][key];
 
   // ── Sub-tab routing (Player, Privacy, Look, Filters, Extras, Status) ─────
@@ -935,7 +940,7 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
   const backupMsg = document.getElementById('backup-msg') as HTMLElement;
   const fileImport = document.getElementById('file-import') as HTMLInputElement;
 
-  document.getElementById('btn-export')?.addEventListener('click', () => {
+  const exportSettingsJson = () => {
     const snapshot = JSON.parse(JSON.stringify(SettingsManager.get())) as Record<string, any>;
     if (snapshot.ai && typeof snapshot.ai === 'object') {
       for (const k of Object.keys(snapshot.ai)) {
@@ -955,7 +960,10 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     flash.showKey(backupMsg, 'exportOk');
-  });
+    toast.showKey('exportOk', 'success');
+  };
+
+  document.getElementById('btn-export')?.addEventListener('click', exportSettingsJson);
 
   document.getElementById('btn-import')?.addEventListener('click', () => fileImport.click());
 
@@ -975,15 +983,189 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
       await migrateLegacyShieldMode();
       onSettingsImported();
       flash.showKey(backupMsg, 'importOk');
+      toast.showKey('importOk', 'success');
     } catch {
       flash.showKey(backupMsg, 'importBad', 'error', 4000);
     }
   });
 
+  // ── Per-section Reset with inline confirmation (Section 8.3) ─────────────
+  const resetSlots = Array.from(document.querySelectorAll<HTMLElement>('[data-reset-section]'));
+  let armedResetSection: ResettableSection | null = null;
+
+  const performSectionReset = async (sec: ResettableSection) => {
+    const d = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as UserSettings;
+    let patch: Partial<UserSettings> = {};
+    if (sec === 'player') {
+      patch = {
+        reelsScrubber: d.reelsScrubber,
+        volumePersistence: d.volumePersistence,
+        rememberSpeed: d.rememberSpeed,
+        enableShortcuts: d.enableShortcuts,
+        autoAdvance: d.autoAdvance,
+        enableDownload: d.enableDownload,
+      };
+    } else if (sec === 'privacy') {
+      patch = {
+        ghostModeStory: d.ghostModeStory,
+        ghostModeDM: d.ghostModeDM,
+        detectHiddenMentions: d.detectHiddenMentions,
+        showExactTimestamps: d.showExactTimestamps,
+        showProfileFullRes: d.showProfileFullRes,
+        blockAds: d.blockAds,
+        blockSuggestedPosts: d.blockSuggestedPosts,
+      };
+    } else if (sec === 'look') {
+      patch = {
+        theme: d.theme,
+        hideReelsTab: d.hideReelsTab,
+        hideExploreTab: d.hideExploreTab,
+        customCss: d.customCss,
+      };
+    } else if (sec === 'filters') {
+      patch = { policy: d.policy };
+    } else if (sec === 'extras') {
+      patch = {
+        radar: d.radar,
+        extras: d.extras,
+        storyUploader: d.storyUploader,
+        mcpBridge: d.mcpBridge,
+        imageDownload: d.imageDownload,
+        floatingLauncher: d.floatingLauncher,
+        platforms: d.platforms,
+      };
+    }
+    armedResetSection = null;
+    await SettingsManager.set(patch);
+    ctrl.syncFromSettings(SettingsManager.get(), true);
+    renderResetSlots();
+    toast.showKey('sectionResetDone', 'success');
+  };
+
+  function renderResetSlots() {
+    resetSlots.forEach((slot) => {
+      const sec = slot.dataset.resetSection as ResettableSection;
+      if (armedResetSection === sec) {
+        const confirmBtn = document.createElement('button');
+        confirmBtn.type = 'button';
+        confirmBtn.className = 'reset-link-btn danger';
+        confirmBtn.textContent = c('btnConfirmReset');
+        confirmBtn.addEventListener('click', () => void performSectionReset(sec));
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'reset-link-btn';
+        cancelBtn.textContent = c('btnCancel');
+        cancelBtn.addEventListener('click', () => {
+          armedResetSection = null;
+          renderResetSlots();
+        });
+        slot.replaceChildren(confirmBtn, cancelBtn);
+      } else {
+        const resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'reset-link-btn';
+        resetBtn.textContent = c('btnResetSection');
+        resetBtn.addEventListener('click', () => {
+          armedResetSection = sec;
+          renderResetSlots();
+        });
+        slot.replaceChildren(resetBtn);
+      }
+    });
+  }
+  renderResetSlots();
+
+  // ── Live Settings Filter Input (Section 8.3) ─────────────────────────────
+  const settingsViewEl = document.getElementById('view-settings') as HTMLElement;
+  const searchInput = document.getElementById('settings-search-input') as HTMLInputElement;
+  const searchEmpty = document.getElementById('settings-search-empty') as HTMLElement;
+
+  const normalizeText = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[\u064B-\u065F\u0670]/g, '')
+      .replace(/[أإآٱ]/g, 'ا')
+      .replace(/ة/g, 'ه')
+      .replace(/ى/g, 'ي')
+      .trim();
+
+  const bilingualTextOf = (el: HTMLElement): string => {
+    const parts: string[] = [el.textContent || ''];
+    el.querySelectorAll<HTMLElement>('[data-i18n]').forEach((node) => {
+      const k = node.dataset.i18n as CopyKey;
+      if (k in UI_COPY.ar) parts.push(UI_COPY.ar[k], UI_COPY.en[k]);
+    });
+    if (el.dataset.i18n) {
+      const k = el.dataset.i18n as CopyKey;
+      if (k in UI_COPY.ar) parts.push(UI_COPY.ar[k], UI_COPY.en[k]);
+    }
+    return normalizeText(parts.join(' '));
+  };
+
+  const applySettingsSearch = () => {
+    const q = normalizeText(searchInput.value);
+    if (!q) {
+      settingsViewEl.classList.remove('searching');
+      searchEmpty.hidden = true;
+      (Object.values(subPanes) as HTMLElement[]).forEach((pane) => {
+        pane.classList.remove('search-pane-empty');
+        pane.querySelectorAll<HTMLElement>('.card-group, .row, .field, .info-card').forEach((el) => {
+          if (el.id === 'diag-empty' || el.id === 'diag-card' || el.id === 'cover-color-row') return;
+          el.hidden = false;
+        });
+      });
+      syncShieldExtras();
+      renderDiagnostics();
+      return;
+    }
+
+    settingsViewEl.classList.add('searching');
+    let totalMatches = 0;
+
+    (Object.entries(subPanes) as Array<[SettingsSubTab, HTMLElement]>).forEach(([tabKey, pane]) => {
+      if (tabKey === 'status') {
+        pane.classList.add('search-pane-empty');
+        return;
+      }
+      let paneMatches = 0;
+
+      pane.querySelectorAll<HTMLElement>('.card-group').forEach((card) => {
+        let cardMatches = 0;
+        card.querySelectorAll<HTMLElement>(':scope > .row').forEach((row) => {
+          const hit = bilingualTextOf(row).includes(q);
+          row.hidden = !hit;
+          if (hit) cardMatches++;
+        });
+        card.hidden = cardMatches === 0;
+        paneMatches += cardMatches;
+      });
+
+      pane.querySelectorAll<HTMLElement>(':scope > .field, :scope > .info-card').forEach((block) => {
+        const hit = bilingualTextOf(block).includes(q);
+        block.hidden = !hit;
+        if (hit) paneMatches++;
+      });
+
+      pane.classList.toggle('search-pane-empty', paneMatches === 0);
+      totalMatches += paneMatches;
+    });
+
+    searchEmpty.hidden = totalMatches > 0;
+  };
+
+  searchInput.addEventListener('input', applySettingsSearch);
+
+  const clearSearch = () => {
+    if (!searchInput.value) return;
+    searchInput.value = '';
+    applySettingsSearch();
+  };
+
   // Initialize active sub-tab
   showSubTab(activeSubTab, false);
 
-  return {
+  const ctrl: SettingsViewController = {
     applyLocale: () => {
       renderApplyCssBtn();
       renderStrengthLabel(Number(strengthInput.value) || getPolicy().shield.strength);
@@ -994,6 +1176,7 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
       renderCodeState();
       renderMcpStatus();
       renderDiagnostics();
+      renderResetSlots();
     },
     syncFromSettings: (nextSettings: UserSettings, forceInputs = false) => {
       settingCheckboxes.forEach((el) => {
@@ -1064,8 +1247,11 @@ export async function initSettingsView(opts: SettingsViewOptions): Promise<Setti
       updateDiagnosticsLifecycle();
     },
     showSubTab,
+    clearSearch,
+    exportSettingsJson,
     openStoryComposer,
   };
+  return ctrl;
 }
 
 /** Keeps only known keys whose value type matches the defaults. */

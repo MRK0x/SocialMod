@@ -21,7 +21,7 @@ const AR_RULES: Rule[] = [
   // ── Instagram session / web API ───────────────────────────────────────
   [/^Not signed in to Instagram\.?$/i, 'لم تسجّل الدخول إلى إنستقرام.'],
   [/^Please sign in to Instagram first\.?$/i, 'سجّل الدخول إلى إنستقرام أولاً.'],
-  [/^Could not read the Instagram session token \(fb_dtsg\)\. Reload Instagram and try again\.?$/i, 'تعذّرت قراءة رمز جلسة إنستقرام (fb_dtsg). حدّث صفحة إنستقرام وحاول مرة ثانية.'],
+  [/^Could not read the Instagram session token \([^)]+\)\. Reload Instagram and try again\.?$/i, 'تعذّرت قراءة رمز جلسة إنستقرام. حدّث صفحة إنستقرام وحاول مرة ثانية.'],
   [/^Network error during upload\.?$/i, 'انقطع الاتصال أثناء الرفع.'],
   [/^Instagram did not finish processing the video in time\. Try again in a minute\.?$/i, 'إنستقرام لم يكمل معالجة الفيديو في الوقت المحدد. حاول بعد دقيقة.'],
   [/^Invalid username\.?$/i, 'اسم المستخدم غير صالح.'],

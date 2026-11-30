@@ -1,0 +1,201 @@
+/* SocialMod Side Panel SaaS Design System Tokens (Section 8.1) */
+
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/ibm-plex-sans-arabic-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("fonts/ibm-plex-sans-arabic-500.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/ibm-plex-sans-arabic-600.woff2") format("woff2");
+}
+
+:root,
+:root[data-panel-theme="dark"] {
+  color-scheme: dark;
+
+  /* User-configurable accent hue (default: calm SaaS violet-blue 238) */
+  --accent-hue: 238;
+
+  /* Cool-gray 12-step neutral scale (WCAG AA compliant) */
+  --n-0: #090a0e;
+  --n-1: #101218;
+  --n-2: #161922;
+  --n-3: #1e222e;
+  --n-4: #272c3b;
+  --n-5: #32384b;
+  --n-6: #464e66;
+  --n-7: #6d7691;
+  --n-8: #949db7;
+  --n-9: #bcc3d8;
+  --n-10: #e3e7f3;
+  --n-11: #f6f8fc;
+
+  /* 9-step dynamic accent scale */
+  --accent-1: hsl(var(--accent-hue) 44% 12%);
+  --accent-2: hsl(var(--accent-hue) 48% 16%);
+  --accent-3: hsl(var(--accent-hue) 54% 22%);
+  --accent-4: hsl(var(--accent-hue) 60% 30%);
+  --accent-5: hsl(var(--accent-hue) 68% 40%);
+  --accent-6: hsl(var(--accent-hue) 78% 54%);
+  --accent-7: hsl(var(--accent-hue) 85% 62%);
+  --accent-8: hsl(var(--accent-hue) 90% 71%);
+  --accent-9: hsl(var(--accent-hue) 95% 84%);
+  --accent-contrast: #ffffff;
+
+  /* Semantic statuses & soft badge backgrounds */
+  --success: #2cc970;
+  --success-soft: rgba(44, 201, 112, 0.14);
+  --warning: #f5b629;
+  --warning-soft: rgba(245, 182, 41, 0.15);
+  --danger: #f25555;
+  --danger-soft: rgba(242, 85, 85, 0.15);
+  --info: hsl(var(--accent-hue) 88% 66%);
+  --info-soft: hsl(var(--accent-hue) 80% 54% / 0.15);
+
+  /* Elevation */
+  --shadow-1: 0 1px 3px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-2: 0 12px 32px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.32);
+  --backdrop-scrim: rgba(4, 5, 9, 0.62);
+}
+
+:root[data-panel-theme="light"] {
+  color-scheme: light;
+
+  /* Cool-gray 12-step neutral scale for light mode (WCAG AA compliant) */
+  --n-0: #f5f7fb;
+  --n-1: #ffffff;
+  --n-2: #eef1f7;
+  --n-3: #e4e9f2;
+  --n-4: #d6dce9;
+  --n-5: #cfd6e4;
+  --n-6: #98a3b8;
+  --n-7: #636c82;
+  --n-8: #4c5569;
+  --n-9: #343b4c;
+  --n-10: #1d2230;
+  --n-11: #10131c;
+
+  /* 9-step dynamic accent scale for light mode */
+  --accent-1: hsl(var(--accent-hue) 86% 97%);
+  --accent-2: hsl(var(--accent-hue) 82% 93%);
+  --accent-3: hsl(var(--accent-hue) 78% 87%);
+  --accent-4: hsl(var(--accent-hue) 74% 77%);
+  --accent-5: hsl(var(--accent-hue) 72% 63%);
+  --accent-6: hsl(var(--accent-hue) 75% 51%);
+  --accent-7: hsl(var(--accent-hue) 78% 45%);
+  --accent-8: hsl(var(--accent-hue) 80% 38%);
+  --accent-9: hsl(var(--accent-hue) 82% 26%);
+  --accent-contrast: #ffffff;
+
+  /* Semantic statuses & soft badge backgrounds */
+  --success: #15803d;
+  --success-soft: rgba(21, 128, 61, 0.12);
+  --warning: #b45309;
+  --warning-soft: rgba(180, 83, 9, 0.12);
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.11);
+  --info: hsl(var(--accent-hue) 78% 43%);
+  --info-soft: hsl(var(--accent-hue) 78% 45% / 0.12);
+
+  /* Elevation */
+  --shadow-1: 0 1px 3px rgba(16, 19, 28, 0.07), 0 1px 2px rgba(16, 19, 28, 0.04);
+  --shadow-2: 0 12px 32px rgba(16, 19, 28, 0.16), 0 2px 8px rgba(16, 19, 28, 0.08);
+  --backdrop-scrim: rgba(16, 19, 28, 0.38);
+}
+
+:root {
+  /* Semantic surface, border, and text aliases */
+  --bg-app: var(--n-0);
+  --bg-surface: var(--n-1);
+  --bg-subtle: var(--n-2);
+  --bg-hover: var(--n-3);
+  --bg-track: var(--n-4);
+  --border: var(--n-5);
+  --border-strong: var(--n-6);
+  --text: var(--n-11);
+  --text-muted: var(--n-8);
+  --text-faint: var(--n-7);
+  --text-code: var(--n-10);
+  --accent: var(--accent-7);
+  --knob: #ffffff;
+
+  /* Brand & built-in Instagram preset swatch dots */
+  --brand-gradient: linear-gradient(135deg, #f58529 0%, #dd2a7b 52%, #8134af 100%);
+  --swatch-default: #262626;
+  --swatch-amoled: #000000;
+  --swatch-amoled-ring: #52525b;
+  --swatch-tokyo: #24283b;
+  --swatch-midnight: #0e1726;
+  --swatch-dusk: #261b22;
+  --swatch-rose: #261e23;
+
+  /* Typography scale */
+  --font-latin: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  --font-arabic: "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-md: 15px;
+  --fs-lg: 18px;
+  --fs-xl: 22px;
+
+  /* 4px spacing grid */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-7: 28px;
+  --s-8: 32px;
+
+  /* Radii */
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-full: 999px;
+
+  /* Density (comfortable default = 40px rows) */
+  --row-min-h: 40px;
+  --row-pad-y: 10px;
+  --row-pad-x: var(--s-3);
+  --card-pad: var(--s-3);
+  --section-gap: var(--s-3);
+
+  /* Motion */
+  --dur-fast: 140ms;
+  --dur-panel: 200ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root[data-density="compact"] {
+  --row-min-h: 32px;
+  --row-pad-y: 6px;
+  --row-pad-x: 10px;
+  --card-pad: 10px;
+  --section-gap: var(--s-2);
+}
+
+html[lang="ar"] {
+  --font-ui: var(--font-arabic);
+}
+
+html[lang="en"] {
+  --font-ui: var(--font-latin);
+}
