@@ -87,9 +87,6 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "popup/index.html",
-        "popup/popup.js",
-        "popup/style.css",
         "sidepanel/index.html",
         "sidepanel/main.js",
         "sidepanel/tokens.css",

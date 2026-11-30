@@ -1,29 +1,14 @@
 # SocialMod Architecture
 
-This document maps how SocialMod works across browser execution worlds, local storage, on-device ML workers, and companion processes. It reflects the repository state as of commit `2a336ab`.
-
-## Recent Architecture Updates (`0f5a8b9` to `2a336ab`)
-
-Two structural updates landed after the initial Radar, Comment Bank, and Story Viewer release:
-
-1. **Deterministic story discovery (`8b9b12a`):**
-   - `src/core/ig/web.ts` replaced ad-hoc story probing with `IgWeb.discoverStories()`, checking 10 commenters per GraphQL request using `PolarisStoriesV3ReelPageStandaloneQuery` (`39989351314045574`) and passing required Relay provided variables (`__relay_internal__pv__*`).
-   - `src/entrypoints/interceptor.ts` and `src/entrypoints/background.ts` ignore `PolarisStoriesV3ReelPageGalleryQuery` (which uses a different variable contract) and read `providedVars` directly from `$Parameters` modules and lazy JS resource entries.
-   - Every commenter resolves into one of three explicit buckets: `reels` (active story found), `checked` (verified no story), or `failed` (request failed). Two consecutive failed batches stop the run early instead of sending dead traffic.
-   - `IgWeb.markStorySeen()` uses captured live seen mutations first, then falls back to `PolarisAPIReelSeenMutation` (`36133297086317984`) and REST `/api/v1/stories/reel/seen`.
-
-2. **Render-time localization (`2a336ab`):**
-   - `src/core/error-i18n.ts` provides `localizeError(message, lang)` with over 100 line-level rules that translate deep stack errors (Instagram web API, OAuth, uploads, AI providers) right before display while keeping status codes and usernames intact.
-   - `src/radar/story-viewer.ts` and `src/ui/radar-panel.ts` store structured codes and numbers (`StoryNote`) instead of pre-formatted strings. Switching UI language re-renders active status lines cleanly through `formatStoryNote(note, lang)`.
-   - All five bilingual copy tables (`704` keys total) maintain exact key parity.
+This document maps how SocialMod works across browser execution contexts, the Chrome Side Panel port bridge, Instagram's CSS token theme engine, local storage, on-device ML workers, and companion MCP processes.
 
 ## 1. Execution Worlds and Process Topology
 
-SocialMod splits responsibilities across five isolated contexts:
+SocialMod splits responsibilities across five isolated contexts. Every panel-style UI surface lives inside one unified **Chrome Side Panel** (`chrome.sidePanel`), while page-anchored overlays (video HUD, hover pills, Ghost receipts, Creator Studio modals, and the cancellable auto-comment countdown dock) stay attached to the page in Shadow DOM.
 
 ```mermaid
 flowchart TB
-  subgraph Tab["Browser Tab (instagram.com and supported sites)"]
+  subgraph Tab["Browser Tab (instagram.com and supported social sites)"]
     subgraph MainWorld["1. MAIN World (src/entrypoints/interceptor.ts at document_start)"]
       HOOK["Fetch / XHR / MQTT WebSocket Hooks"]
       GHOST["Ghost Story and DM Receipt Blocker"]
@@ -35,10 +20,12 @@ flowchart TB
     end
 
     subgraph IsolatedWorld["2. ISOLATED Content Script (src/entrypoints/content.ts at document_end)"]
+      BRIDGE_C["Port Bridge Server (src/sidepanel/bridge-content.ts)"]
       REG["MediaRegistry + DataHub"]
       IGWEB["IgWeb Session Client (src/core/ig/web.ts)"]
       POL["PolicyRuntime (Music / Visual Shield / Feed Rules)"]
-      MODS["Player, Theme, Profile, DM, and Feed Extras"]
+      THEME["ThemeEngine 2.0 (src/modules/theme-engine.ts)"]
+      MODS["Player, ProfileTools, DM Nicknames/Wallpaper, Page AI Insights"]
 
       subgraph RadarGroup["Radar and Engagement Engine (src/radar/)"]
         RRUN["RadarRuntime (0.9s Fast Harvest + Manual/Auto Scan)"]
@@ -48,16 +35,17 @@ flowchart TB
         SVIEW["CommenterStoryViewer (Unlimited Queue + StoryNote)"]
       end
 
-      subgraph UiLayer["Shadow DOM UI Surfaces (src/ui/)"]
-        RPAN["RadarPanel (Closed Shadow Root, 5 Tabs)"]
-        HUD["PlayerHud / ScrubberBar + AiDrawer"]
-        STUDIO["CreatorStudio + StoryComposer / Editor"]
-        LOC["i18n.ts + error-i18n.ts"]
+      subgraph UiLayer["Page-Anchored Shadow DOM Surfaces (src/ui/)"]
+        RORB["RadarPanel (Orb + Hover Pill + Comment Countdown Dock)"]
+        HUD["PlayerHud / ScrubberBar + AiDrawer Fallback"]
+        STUDIO["CreatorStudio + StoryComposer / Editor Modals"]
+        LAUNCH["FloatingLauncher (Side Panel Trigger + Embedded Fallback)"]
       end
     end
   end
 
   subgraph Worker["3. MV3 Service Worker (src/entrypoints/background.ts)"]
+    SP_OPEN["sidePanel.open + OPEN_SIDE_PANEL Router"]
     AIENG["AiEngine + AiRouter (src/core/ai-engine.ts, src/ai/router.ts)"]
     VAULT["TokenVault AES-GCM + OAuth Flows (src/ai/)"]
     DNR["DeclarativeNetRequest + STORY_SEEN_BYPASS"]
@@ -75,10 +63,12 @@ flowchart TB
     ORT --> SHIELD
   end
 
-  subgraph External["5. Settings UI and Local Companion Servers"]
-    POPUP["Extension Popup and Floating Iframe (src/popup/)"]
+  subgraph SidePanelCtx["5. Chrome Side Panel & Companion Server"]
+    SPANEL["Unified Side Panel (src/sidepanel/main.ts)<br/>Views: Now, Radar, Stories, Library, Create, AI, Settings"]
+    BRIDGE_P["PanelBridge + ActiveTabTracker (src/sidepanel/bridge-panel.ts)"]
     MCPSRV["Local MCP Server (companion/socialmod-mcp/)"]
     PROVIDERS["Cloud / Local AI Endpoints"]
+    SPANEL --> BRIDGE_P
   end
 
   HOOK <-->|"window.postMessage"| REG
@@ -86,14 +76,22 @@ flowchart TB
   RRUN --> RANA
   RRUN --> CBANK
   RRUN --> RVAU
-  RPAN --> RRUN
-  RPAN --> CBANK
-  RPAN --> SVIEW
+  RORB --> RRUN
+  RORB --> SVIEW
+  RORB -->|"OPEN_SIDE_PANEL"| SP_OPEN
+  LAUNCH -->|"OPEN_SIDE_PANEL"| SP_OPEN
+  SP_OPEN -->|"SIDE_PANEL_SHOW"| SPANEL
   SVIEW --> IGWEB
   STUDIO --> IGWEB
-  RPAN --> LOC
-  STUDIO --> LOC
-  POPUP --> LOC
+
+  BRIDGE_P <-->|"chrome.tabs.connect('socialmod-panel')"| BRIDGE_C
+  BRIDGE_C --> RRUN
+  BRIDGE_C --> SVIEW
+  BRIDGE_C --> STUDIO
+  BRIDGE_C --> MODS
+  SPANEL <-->|"chrome.storage (sync + local)"| RVAU
+  SPANEL <-->|"chrome.storage (sync + local)"| CBANK
+  SPANEL <-->|"AI_* / GOOGLE_* / CHATGPT_* / ML_REQUEST"| Worker
 
   RANA <-->|"AI_COMPLETE (OffscreenCanvas JPEG + Video)"| AIENG
   AIENG --> VAULT
@@ -102,20 +100,77 @@ flowchart TB
   IGWEB <-->|"DISCOVER_IG_STORY_OPS"| BSCAN
   POL <-->|"ML_REQUEST"| Worker
   Worker <-->|"Offscreen Message Channel"| ORT
-  POPUP <-->|"chrome.storage + TabMessage"| IsolatedWorld
   MCPSRV <-->|"127.0.0.1 WebSocket (Paired Token)"| MCPBG
   MCPBG <-->|"MCP_TOOL tab message -> src/mcp/handlers.ts"| IGWEB
 ```
 
-## 2. Commenters Story Viewer Pipeline
+## 2. Side Panel and Active-Tab Port Bridge (`socialmod-panel`)
 
-Triggered manually from the post hover pill (`Stories`), the video HUD eye button, or the Radar `Stories` tab without waiting for AI analysis:
+The Side Panel never calls Instagram endpoints (`IgWeb`, `/api/v1`, `/api/graphql`, `rupload`, or `fb_dtsg`) directly. Instead, `PanelBridge` maintains a long-lived port (`chrome.tabs.connect(tabId, { name: 'socialmod-panel' })`) to `bridge-content.ts` in the active tab and retargets automatically on tab or window focus changes.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Tracker as ActiveTabTracker (Panel)
+  participant BridgeP as PanelBridge (Panel)
+  participant BridgeC as bridge-content.ts (Tab)
+  participant Modules as Radar / Stories / Profile / AI (Tab)
+
+  Tracker->>BridgeP: Active tab changed (tabs.onActivated / onUpdated / onFocusChanged)
+  BridgeP->>BridgeP: Disconnect previous port & reject stale in-flight calls
+  BridgeP->>BridgeC: chrome.tabs.connect(tabId, { name: "socialmod-panel" })
+  alt Content script not loaded (tab opened before install)
+    BridgeC--xBridgeP: onDisconnect before handshake
+    BridgeP->>BridgeP: Enter "needs_reload" state -> show Reload Tab banner
+  else Connected
+    BridgeC-->>BridgeP: Push initial snapshots (context, radar.status, stories.status, stories.log, ai.run, profileTools.status)
+    opt Now or Settings->Status visible
+      BridgeP->>BridgeC: { kind: "call", method: "diagnostics.subscribe", args: [true] }
+      BridgeC-->>BridgeP: { kind: "event", topic: "diagnostics", payload } (1s poll while subscribed)
+    end
+    BridgeP->>BridgeC: { kind: "call", id, method: "radar.scanCurrent" | "stories.start" | "ai.run" | ... }
+    BridgeC->>Modules: Whitelisted method execution inside page context
+    Modules-->>BridgeC: Structured-clone-safe status / coded notes (<= 5 updates/s throttle)
+    BridgeC-->>BridgeP: { kind: "event", topic, payload } & { kind: "result", id, ok, value }
+  end
+```
+
+### Bridge Contract Summary
+- **Event topics (page to panel):** `context`, `radar.status` (throttled to `<= 5/s`, includes mirrored `pendingAuto` countdown), `stories.status` (coded `StoryNote`), `stories.log`, `diagnostics` (polled only while subscribed), `ai.run`, and `profileTools.status`.
+- **Whitelisted RPC methods (panel to page):** `radar.scanCurrent`, `radar.rescan`, `radar.sendComment`, `radar.harvest`, `radar.changeNiche`, `radar.regenerateComments`, `radar.pickComment`, `radar.cancelPendingAuto`, `radar.sendPendingNow`, `stories.resolveTarget`, `stories.start`, `stories.pause`, `stories.resume`, `stories.stop`, `stories.clearLog`, `studio.open`, `composer.open`, `profile.copy`, `profile.export`, `profile.stopExport`, `ai.run`, `ai.cancel`, `media.downloadFocused`, and `diagnostics.subscribe`.
+
+## 3. Instagram Themes 2.0 Pipeline
+
+`ThemeEngine` overrides Instagram's real Polaris/Prism `--ig-*` custom properties across both light and dark root selectors (`:root`, `:root.__ig-dark-mode`, `:root.__ig-light-mode`, `._aa4c`, `._aa4d`) inside a single `<style id="instamod-theme-style">`, followed by `<style id="instamod-custom-css">` so user CSS always wins last.
+
+```mermaid
+flowchart LR
+  TOKENS["DISCOVERED_IG_TOKENS<br/>(src/modules/theme-tokens.ts)"]
+  PRESETS["18 Built-in WCAG AA Presets<br/>(src/modules/theme-presets.ts)"]
+  CUSTOM[("chrome.storage.local<br/>socialmodThemes + socialmodThemeDraft")]
+  SCHED["SettingsManager<br/>theme + themeSchedule (off / system / time) + themeExtras"]
+  STUDIO_UI["Side Panel Look -> Themes Studio<br/>(Live Post Preview + Contrast Check)"]
+  ENGINE["ThemeEngine.buildThemeStylesheet<br/>(src/modules/theme-engine.ts)"]
+  DOM["<style id='instamod-theme-style'><br/>+ <style id='instamod-custom-css'>"]
+
+  STUDIO_UI -->|"60ms live draft"| CUSTOM
+  STUDIO_UI -->|"Save / Schedule / Extras"| SCHED
+  TOKENS --> ENGINE
+  PRESETS --> ENGINE
+  CUSTOM --> ENGINE
+  SCHED --> ENGINE
+  ENGINE --> DOM
+```
+
+## 4. Commenters Story Viewer Pipeline
+
+Triggered manually from the post hover pill (`Stories`), the video HUD eye button, or the Side Panel `Stories` view without waiting for AI analysis:
 
 ```mermaid
 sequenceDiagram
   autonumber
   actor User
-  participant Panel as RadarPanel / PlayerHud
+  participant Panel as Side Panel / Hover Pill / HUD
   participant Viewer as CommenterStoryViewer
   participant Web as IgWeb
   participant Main as interceptor.ts (MAIN)
@@ -123,7 +178,7 @@ sequenceDiagram
   participant IG as Instagram Web Endpoints
 
   User->>Panel: Click Stories on focused post or Reel
-  Panel->>Viewer: startForPost({ idOrCode, delaySeconds })
+  Panel->>Viewer: stories.start / startForPost({ idOrCode, delaySeconds })
   Viewer->>Web: getComments(pk, { maxPages: 0, includeReplies: true })
   loop Multi-cursor pagination (next_min_id / next_max_id + child_comments)
     Web->>IG: GET /api/v1/media/{pk}/comments/
@@ -155,7 +210,7 @@ sequenceDiagram
     Viewer->>Web: markStorySeen(ownerId, slide.pk, slide.takenAt)
     Web->>IG: POST /api/graphql (SeenMutation) or /api/v1/stories/reel/seen
     Viewer->>Viewer: Record slide in socialmodStoryViewerLedger + wait delaySeconds
-    Viewer-->>Panel: formatStoryNote(note, lang)
+    Viewer-->>Panel: stories.status -> formatStoryNote(note, lang)
   end
 
   opt Bypass was enabled
@@ -164,7 +219,7 @@ sequenceDiagram
   Viewer-->>Panel: StoryNote(completed)
 ```
 
-## 3. Radar Analysis and Comment Training Flow
+## 5. Radar Analysis and Comment Training Flow
 
 Fast comment harvesting and AI post analysis run on separate tracks so browsing builds the comment bank at zero token cost:
 
@@ -190,7 +245,7 @@ flowchart LR
     ENGINE["AiRouter + AiEngine<br/>(Gemini, ChatGPT, OpenRouter, Claude, OpenAI, Nano, Custom)"]
     CHECK["Visual Niche Refinement (if captionless post)"]
     VAULT[("socialmodRadarVault")]
-    REPLY["Smart Comment Composer<br/>(4 Tones + Bank Picker + Guarded Auto Countdown)"]
+    REPLY["Side Panel Smart Comment Composer<br/>+ In-Page Cancellable 6s Auto Countdown Dock"]
 
     SCAN --> MEDIA
     STORE --> SAMPLES
@@ -203,11 +258,14 @@ flowchart LR
   CARD --> SCAN
 ```
 
-## 4. Storage Layout and Trust Boundaries
+## 6. Storage Layout and Trust Boundaries
 
 | Storage Area | Key / Scope | Stored Data | Owner Module |
 | :--- | :--- | :--- | :--- |
-| `chrome.storage.sync` | Root keys (`UserSettings`) | Player, privacy, theme, policy, extras, AI routing, and Radar preferences (no secrets) | `src/core/settings.ts` |
+| `chrome.storage.sync` | Root keys (`UserSettings`) | Player, privacy, active theme id, `themeSchedule`, `themeExtras`, policy, extras, AI routing, and Radar preferences (no secrets) | `src/core/settings.ts` |
+| `chrome.storage.local` | `sidepanelView`, `sidepanelLibraryTab`, `sidepanelSettingsTab`, `panelAppearance` | Last active Side Panel view/sub-tab and panel color mode, accent hue, and row density | `src/sidepanel/main.ts`, `src/sidepanel/ui/appearance.ts` |
+| `chrome.storage.local` | `socialmodThemes`, `socialmodThemeDraft` | Custom user `IgTheme` definitions (up to 40) and transient live editor preview draft | `src/modules/theme-presets.ts`, `src/sidepanel/views/themes-editor.ts` |
+| `chrome.storage.local` | `dmNicknames`, `dmBackground` | Local-only DM thread nicknames (`t:<id>` / `n:<name>`) and downscaled JPEG chat wallpaper | `src/modules/extras/dm/nicknames.ts`, `src/modules/extras/dm/background.ts`, `src/sidepanel/views/now.ts` |
 | `chrome.storage.local` | `aiKeys`, `vault:*`, `googleAuth`, `chatgptStatus` | Local API keys, AES-GCM encrypted OAuth sessions (`vault:*` ciphertext), sign-in status | `src/ai/token-vault.ts`, `src/ai/google-auth.ts`, `src/ai/chatgpt.ts` |
 | `chrome.storage.local` | `socialmodRadarVault` | Scanned post reports (120), deduplicated tools vault (300), posted comment log, auto-comment quotas | `src/radar/vault.ts` |
 | `chrome.storage.local` | `socialmodCommentBank` | Up to 1,600 curated comments across 12 built-in niches and custom user niches | `src/radar/comment-bank.ts` |
@@ -217,32 +275,33 @@ flowchart LR
 | Cache Storage | `instamod-models-v1`, `instamod-clean-audio-v1`, `instamod-shield-v1` | Demucs separation weights, cached clean-audio results, and CLIP / face visual shield models | `src/ml/separation/model-store.ts`, `src/ml/separation/result-cache.ts`, `src/ml/shield/store.ts` |
 | Page `localStorage` | `__instamod_stealth__` | Boolean `{ story, dm }` flags read synchronously at `document_start` | `src/entrypoints/interceptor.ts`, `src/entrypoints/content.ts` |
 
-## 5. Where to Edit Each Feature
+## 7. Where to Edit Each Feature
 
-Use this map when modifying UI, Instagram endpoints, AI behavior, or filtering rules:
+- **Unified Chrome Side Panel (`src/sidepanel/`):**
+  - `src/sidepanel/index.html`, `src/sidepanel/tokens.css`, `src/sidepanel/style.css`: Shell markup, SaaS design tokens (12-step cool-gray dark/light scales, 9-step dynamic HSL accent, bundled IBM Plex Sans Arabic), and logical RTL/LTR component styles.
+  - `src/sidepanel/main.ts`, `src/sidepanel/copy.ts`: View router, icon rail / narrow bottom bar, `Ctrl+K` command index, and strict bilingual (`ar` / `en`) copy tables.
+  - `src/sidepanel/ui/`: Reusable components (`components.ts`), appearance popover (`appearance.ts`), command palette (`command-palette.ts`), and localized bottom toast (`toast.ts`).
+  - `src/sidepanel/views/`: `now.ts` (context hub, profile tools, DM editors, AI insights), `radar.ts`, `stories.ts`, `library.ts`, `create.ts`, `ai.ts`, `settings.ts`, and `themes-editor.ts`.
+  - `src/sidepanel/bridge-types.ts`, `src/sidepanel/bridge-panel.ts`, `src/sidepanel/bridge-content.ts`: Active-tab port bridge protocol, client, and content-script dispatcher.
 
-- **UI Surfaces (for upcoming redesign work):**
-  - `src/popup/index.html`, `src/popup/style.css`, `src/popup/popup.ts`: Main extension popup and embedded floating settings window (7 tabs).
-  - `src/ui/radar-panel.ts`: Closed Shadow DOM Radar orb, dual post hover pill, bottom comment dock, and 5-tab side drawer (`Post`, `Tools`, `Bank`, `Stories`, `History`) plus `RADAR_CSS`.
-  - `src/ui/scrubber-bar.ts`, `src/ui/ai-drawer.ts`, `src/ui/osd-toast.ts`, `src/ui/icons.ts`: Video player HUD capsule, seek bar, and AI insights drawer.
-  - `src/ui/creator-studio.ts`, `src/ui/story-composer.ts`, `src/ui/story-editor/`: Creator `+` menu, post/carousel/reel studio, story canvas editor, music picker, and story viewers modal.
-  - `src/ui/floating-launcher.ts`: Side launcher hosting the popup iframe inside the page.
-  - `src/modules/theme-engine.ts`: Page-wide Instagram CSS themes (`amoled`, `cyberpunk`, `tokyo_night`, `sunset`, `sakura`, `custom`).
+- **Page-Anchored Shadow DOM Surfaces (`src/ui/`):**
+  - `src/ui/radar-panel.ts`: Floating Radar orb, post hover pill (`Radar Scan` + `Stories`), and in-page Comment Dock (6s cancellable auto-comment countdown + 1-click suggest).
+  - `src/ui/open-side-panel.ts`, `src/ui/floating-launcher.ts`: `OPEN_SIDE_PANEL` relay helper with one-time toolbar hint and embedded `sidepanel/index.html` iframe fallback.
+  - `src/ui/scrubber-bar.ts`, `src/ui/ai-drawer.ts`, `src/ui/osd-toast.ts`, `src/ui/icons.ts`: Video player HUD capsule, seek bar, and fallback AI drawer.
+  - `src/ui/creator-studio.ts`, `src/ui/story-composer.ts`, `src/ui/story-editor/`: In-page Creator Studio and Story Composer modals (holding local `File`, canvas, and `MediaRecorder` state).
 
-- **Radar, Comment Training, and Story Engagement:**
-  - `src/radar/runtime.ts`: Dwell detection, passive video frame ring, fast comment harvest trigger, and auto-comment countdown.
-  - `src/radar/analyzer.ts`: Multimodal prompt builder, virality math, tool extraction, and few-shot comment generation.
-  - `src/radar/comment-bank.ts`: Niche taxonomy, fast keyword pre-classifier, spam filter, and bank CRUD / JSON import-export.
-  - `src/radar/story-viewer.ts`: Unlimited commenter story queue, live delay control, Ghost bypass coordination, and `StoryNote` formatter.
-  - `src/radar/vault.ts`: Persistent Tools Vault, CSV export, and auto-comment rate guardrails.
+- **Instagram Themes 2.0 (`src/modules/`):**
+  - `src/modules/theme-tokens.ts`: Real collected `--ig-*` custom properties, root/mode selectors, and WCAG 2.1 contrast math.
+  - `src/modules/theme-presets.ts`: `IgTheme` schema, 18 built-in presets, custom theme storage, and JSON import/export validation.
+  - `src/modules/theme-engine.ts`: Reactive `#instamod-theme-style` builder, OS/time-of-day scheduler, and page visual tweaks.
 
-- **Instagram Session API and Network Interception:**
-  - `src/core/ig/web.ts`: Same-origin Instagram client (`fb_dtsg`, `rupload`, post/reel/story configure, comments pagination, `discoverStories`, `markStorySeen`, search, DMs, music).
-  - `src/entrypoints/interceptor.ts`: MAIN-world Fetch/XHR/WebSocket hooks, Ghost mode blocking, media capture, and live Relay `doc_id` probing.
-  - `src/core/media-registry.ts`: Maps DOM `<article>` and `<video>` nodes to intercepted high-resolution media metadata.
+- **Radar, Comment Training, and Story Engagement (`src/radar/`):**
+  - `src/radar/runtime.ts`, `src/radar/analyzer.ts`, `src/radar/comment-pick.ts`: Dwell detection, multimodal analysis, and smart comment selection.
+  - `src/radar/comment-bank.ts`, `src/radar/vault.ts`: Niche training bank, Tools Vault, CSV/JSON export, and auto-comment safety quotas.
+  - `src/radar/story-viewer.ts`, `src/radar/story-note.ts`: Unlimited commenter story viewer queue and pure `StoryNote` formatter.
 
-- **AI Routing, Localization, On-Device ML, and MCP:**
-  - `src/core/ai-engine.ts`, `src/ai/router.ts`, `src/ai/`: Multi-provider routing, OffscreenCanvas image downscaling, OAuth sign-in flows, and Chrome built-in Gemini Nano wrapper.
-  - `src/core/i18n.ts`, `src/core/error-i18n.ts`: Shared copy tables and centralized error translation.
+- **Instagram Session API, AI Routing, On-Device ML, and MCP:**
+  - `src/core/ig/web.ts`, `src/entrypoints/interceptor.ts`, `src/core/media-registry.ts`: Same-origin Instagram client, MAIN-world hooks, and media registry.
+  - `src/core/ai-engine.ts`, `src/ai/router.ts`, `src/ai/page-insights.ts`, `src/ai/`: Multi-provider AI routing, frame/audio capture, OAuth flows, and Chrome built-in Gemini Nano wrapper.
   - `src/policy/`, `src/ml/`, `src/offscreen/`: Content policy engine, Demucs voice separation, YAMNet audio detection, and smart visual shield.
   - `src/mcp/`, `companion/socialmod-mcp/`: Local 23-tool MCP server and WebSocket extension bridge.

@@ -148,6 +148,7 @@
   --font-latin: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   --font-arabic: "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --fs-2xs: 10px;
   --fs-xs: 11px;
   --fs-sm: 12px;
   --fs-base: 13px;
@@ -156,8 +157,11 @@
   --fs-xl: 22px;
 
   /* 4px spacing grid */
+  --s-0h: 2px;
   --s-1: 4px;
+  --s-1h: 6px;
   --s-2: 8px;
+  --s-2h: 10px;
   --s-3: 12px;
   --s-4: 16px;
   --s-5: 20px;

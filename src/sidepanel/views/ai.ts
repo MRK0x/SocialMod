@@ -50,7 +50,9 @@ export async function initAiView(
 ): Promise<AiViewController> {
   const c = (key: CopyKey): string => UI_COPY[getLang()][key];
 
-  const provChips = Array.from(document.querySelectorAll<HTMLButtonElement>('.prov-chip'));
+  const provChips = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('#view-ai [data-prov-choice]')
+  );
   const inputModel = document.getElementById('input-ai-model') as HTMLInputElement;
   const modelList = document.getElementById('model-list') as HTMLDataListElement;
   const modelHint = document.getElementById('model-hint') as HTMLElement;

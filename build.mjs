@@ -9,7 +9,6 @@ if (fs.existsSync(outdir)) {
   fs.rmSync(outdir, { recursive: true, force: true });
 }
 fs.mkdirSync(outdir, { recursive: true });
-fs.mkdirSync(path.join(outdir, 'popup'), { recursive: true });
 fs.mkdirSync(path.join(outdir, 'sidepanel'), { recursive: true });
 fs.mkdirSync(path.join(outdir, 'sidepanel', 'fonts'), { recursive: true });
 fs.mkdirSync(path.join(outdir, 'icons'), { recursive: true });
@@ -20,7 +19,6 @@ await esbuild.build({
     interceptor: 'src/entrypoints/interceptor.ts',
     content: 'src/entrypoints/content.ts',
     background: 'src/entrypoints/background.ts',
-    'popup/popup': 'src/popup/popup.ts',
     'sidepanel/main': 'src/sidepanel/main.ts',
     'offscreen/offscreen': 'src/offscreen/offscreen.ts',
     aistudio: 'src/entrypoints/aistudio.ts',
@@ -40,8 +38,6 @@ await esbuild.build({
 fs.copyFileSync('src/manifest.json', path.join(outdir, 'manifest.json'));
 // MCP tool snapshot for the local SocialMod MCP server (one source of truth)
 fs.copyFileSync('src/mcp/tools.json', 'companion/socialmod-mcp/tools.json');
-fs.copyFileSync('src/popup/index.html', path.join(outdir, 'popup', 'index.html'));
-fs.copyFileSync('src/popup/style.css', path.join(outdir, 'popup', 'style.css'));
 fs.copyFileSync('src/sidepanel/index.html', path.join(outdir, 'sidepanel', 'index.html'));
 fs.copyFileSync('src/sidepanel/tokens.css', path.join(outdir, 'sidepanel', 'tokens.css'));
 fs.copyFileSync('src/sidepanel/style.css', path.join(outdir, 'sidepanel', 'style.css'));

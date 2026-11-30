@@ -3,9 +3,9 @@ import { I18n } from '../core/i18n';
 import { requestSidePanel } from './open-side-panel';
 
 /**
- * Floating side handle that opens the full SocialMod settings in an in-page panel.
- * The panel embeds the extension's own popup page (popup/index.html) in an
- * iframe, so there is one settings UI and it keeps full chrome.* access.
+ * Floating side handle that opens the SocialMod Chrome Side Panel on the
+ * current tab. If Chrome rejects `sidePanel.open` (e.g. user-gesture policy),
+ * falls back to an embedded iframe pointing at `sidepanel/index.html`.
  */
 export class FloatingLauncher {
   private static host: HTMLElement | null = null;
@@ -36,7 +36,17 @@ export class FloatingLauncher {
     );
   }
 
-  private static openEmbeddedFallback(): void {
+  public static openEmbeddedFallback(
+    view?: 'now' | 'radar' | 'stories' | 'library' | 'create' | 'ai' | 'settings',
+    subTab?: string
+  ): void {
+    if (view && typeof chrome !== 'undefined' && chrome.storage?.local) {
+      const patch: Record<string, string> = { sidepanelView: view };
+      if (view === 'library' && subTab) patch.sidepanelLibraryTab = subTab;
+      if (view === 'settings' && subTab) patch.sidepanelSettingsTab = subTab;
+      chrome.storage.local.set(patch).catch(() => {});
+      chrome.runtime?.sendMessage?.({ action: 'SIDE_PANEL_SHOW', view, subTab }).catch(() => {});
+    }
     this.isOpen = true;
     // Fallback embeds the Side Panel page itself in embedded mode (Section 5)
     if (this.iframe && !this.iframe.src) {

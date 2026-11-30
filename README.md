@@ -59,14 +59,17 @@ Instagram's phone app can do things its website can't: stories with music, inter
 - 60 fps Reels/video scrubber with glass controls
 - YouTube-style keyboard shortcuts, hold-to-speed, auto-advance
 - HD video and full-resolution image download
+- **AI Post Radar & Story Viewer**: viral breakdown, tools vault, niche comment training bank, and unlimited commenters' story viewer
 
 </td>
 <td valign="top">
 
 ### 🛡 Privacy & control
+- **Unified Chrome Side Panel** (`Ctrl+K` command palette, dark/light/system UI)
 - Ghost mode for stories and DMs
 - "Following only" feed, topic and keyword filters with reasons
-- Focus mode, Reels passcode lock, quiet hours, native themes
+- **Instagram Themes 2.0**: 18 dark, light, sepia, high-contrast, and color-blind safe presets, live Theme Studio, and OS/time-of-day scheduling
+- Focus mode, Reels passcode lock, quiet hours
 
 </td>
 </tr>
@@ -161,7 +164,7 @@ For Cursor, Claude Desktop or any other client, add this to its MCP config:
 node companion/socialmod-mcp/index.mjs --pair     # prints your pairing code
 ```
 
-In Chrome, open SocialMod settings → **Tools** → **AI agents (MCP)**. Paste the code into **Pairing code**, then turn on **Connect AI agents**. The status line shows **Connected ✓**.
+In Chrome, click the **SocialMod** toolbar icon to open the Side Panel, go to **Settings** → **Extras** → **AI agents (MCP)**, paste the code into **Pairing code**, and turn on **Connect AI agents**. The status line shows **Connected ✓**.
 
 ### Try it
 
@@ -225,16 +228,28 @@ SocialMod has two independent AI layers.
 <div align="center">
 <table>
 <tr>
-<td><img src="screenshots/player.png" width="210" alt="Player"/></td>
-<td><img src="screenshots/filters.png" width="210" alt="Filters"/></td>
-<td><img src="screenshots/tools.png" width="210" alt="Tools"/></td>
-<td><img src="screenshots/privacy.png" width="210" alt="Privacy"/></td>
+<td><img src="screenshots/now.png" width="210" alt="Now hub"/></td>
+<td><img src="screenshots/radar.png" width="210" alt="AI Post Radar"/></td>
+<td><img src="screenshots/look.png" width="210" alt="Instagram Themes 2.0"/></td>
+<td><img src="screenshots/player.png" width="210" alt="Player settings"/></td>
 </tr>
 <tr>
+<td align="center"><sub>Now hub & AI insights</sub></td>
+<td align="center"><sub>AI Post Radar</sub></td>
+<td align="center"><sub>Themes 2.0 Studio</sub></td>
 <td align="center"><sub>Player & shortcuts</sub></td>
+</tr>
+<tr>
+<td><img src="screenshots/filters.png" width="210" alt="Filters"/></td>
+<td><img src="screenshots/tools.png" width="210" alt="Extras"/></td>
+<td><img src="screenshots/privacy.png" width="210" alt="Privacy"/></td>
+<td><img src="screenshots/status.png" width="210" alt="Status"/></td>
+</tr>
+<tr>
 <td align="center"><sub>On-device filtering</sub></td>
-<td align="center"><sub>Tools</sub></td>
+<td align="center"><sub>Extras & Radar rules</sub></td>
 <td align="center"><sub>Privacy</sub></td>
+<td align="center"><sub>Live tab status</sub></td>
 </tr>
 </table>
 </div>
@@ -267,16 +282,19 @@ Then in your browser:
 
 | I want to… | Do this |
 |---|---|
-| **Post a story with music** | Click **+** → **Story** → pick a photo or video → 🎵 → choose a song (or *From computer*) → pick the start or a highlight → **Your story** / **Close friends** → **Share**. |
+| **Open the Side Panel or search controls** | Click the **SocialMod** toolbar icon (or the floating side handle on the page) to open the Side Panel beside your tab. Press `Ctrl+K` (`⌘K` on macOS) inside the panel to jump to any view, setting, or quick action. |
+| **Scan a post with AI Radar** | Hover any post or Reel and click **Radar Scan** (or open **Radar** → **Scan current**) to get its viral breakdown, discovered tools, and niche-trained smart comments. |
+| **Watch commenters' stories** | Hover any post or Reel and click **Stories** (or open **Stories** in the Side Panel), set your delay in seconds, and click **Watch all commenters' stories now**. |
+| **Post a story with music** | Open **Create** → **Story** (or click **+** on Instagram) → pick a photo or video → 🎵 → choose a song (or *From computer*) → pick the start or a highlight → **Your story** / **Close friends** → **Share**. |
 | **Add stickers** | In the story editor click the sticker icon → poll, question, countdown, quiz, slider, mention, hashtag, location, link. Click a sticker again to edit it. |
-| **Publish a carousel** | **+** → **Post / Carousel** → drop up to 20 files → drag to reorder → choose aspect → write the caption → **Share**. |
+| **Publish a carousel** | Open **Create** → **Post / Carousel** → drop up to 20 files → drag to reorder → choose aspect → write the caption → **Share**. |
 | **Tag people** | In the post composer open **Tag people**, search an account, then drag its tag on the photo. |
-| **Publish a reel with music** | **+** → **Reel** → drop the video → pick a song under **Music** → slide to choose the cover → **Share**. |
+| **Publish a reel with music** | Open **Create** → **Reel** → drop the video → pick a song under **Music** → slide to choose the cover → **Share**. |
 | **Schedule** | Tick **Schedule**, pick a date and time (at least 15 minutes ahead) → **Schedule**. Instagram publishes it. |
 | **Check hashtags** | Write them in the caption → **Analyze hashtags**. Huge tags are shown in orange, restricted ones in red. |
-| **See story viewers** | **+** → **Story viewers** → pick a story → filter or **Export CSV**. |
+| **See story viewers** | Open **Create** → **Story viewers** → pick a story → filter or **Export CSV**. |
 | **Let my AI agent do it** | Follow [AI agents (MCP)](#-ai-agents-mcp), then ask in plain language. |
-| **Change language or theme** | Click the extension icon (or the side handle on the page) → Arabic / English, themes in **Look**. |
+| **Change language or customize themes** | Toggle **EN / عربي** in the Side Panel header. Open **Settings** → **Look** to pick from 18 dark/light/accessible presets, edit colours live with WCAG contrast checks, or set an automatic OS/time-of-day schedule. |
 
 ---
 
@@ -309,7 +327,8 @@ npm run build        # bundle into dist/ (also refreshes the MCP tool snapshot)
 | `src/mcp/bridge-bg.ts` | Extension side of the bridge: pairing, pacing queue, background jobs, downloads. |
 | `companion/socialmod-mcp/` | The MCP server (Node ≥ 20). |
 | `src/core/platform.ts` | Per-site behavior, so new platforms can be added without touching the rest. |
-| `src/popup/` | Settings UI (Arabic RTL / English LTR). |
+| `src/sidepanel/` | Unified Chrome Side Panel (`Now`, `Radar`, `Stories`, `Library`, `Create`, `AI`, `Settings`), SaaS design tokens, `Ctrl+K` command palette, and active-tab port bridge (Arabic RTL / English LTR). |
+| `src/modules/theme-engine.ts`, `theme-tokens.ts`, `theme-presets.ts` | Instagram Themes 2.0 token engine, 18 built-in dark/light/accessible presets, user theme storage, and scheduling. |
 
 ### Add an MCP tool in three steps
 
