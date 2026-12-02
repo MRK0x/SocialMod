@@ -12,6 +12,15 @@ export interface ViewedStoryLogEntry {
   at: number;
 }
 
+/** Whose stories to watch for a post */
+export type StoryAudienceSource = 'commenters' | 'likers' | 'both';
+/** normal = one slide at a time with your delay; turbo = parallel views with a tiny gap */
+export type StorySpeed = 'normal' | 'turbo';
+/** Which slides to take first when only N slides per account are watched */
+export type StorySlideOrder = 'oldest' | 'newest';
+
+export const STORY_AUDIENCE_MAX = 3000;
+
 export interface StoryViewerTarget {
   idOrCode: string;
   shortcode?: string;
@@ -19,6 +28,18 @@ export interface StoryViewerTarget {
   ownerUsername?: string;
   /** Optional override for delay in seconds between each story view */
   delaySeconds?: number;
+  source?: StoryAudienceSource;
+  /** Max accounts to check for this post (1..3000) */
+  audienceLimit?: number;
+  /** Slides to watch per account (0 = all) */
+  slidesPerAccount?: number;
+  slideOrder?: StorySlideOrder;
+}
+
+export interface JobQueueEntry {
+  id: string;
+  label: string;
+  addedAt: number;
 }
 
 /**
@@ -28,6 +49,11 @@ export interface StoryViewerTarget {
  */
 export type StoryNote =
   | { code: 'signIn' }
+  | { code: 'queued'; position: number }
+  | { code: 'fetchingLikers'; fetched: number }
+  | { code: 'foundAudience'; count: number; commenters: number; likers: number }
+  | { code: 'turboDownshift' }
+  | { code: 'rateLimited'; reason: string }
   | { code: 'fetchingComments' }
   | { code: 'fetchingCommentsProgress'; fetched: number; page: number }
   | { code: 'foundCommenters'; count: number }
@@ -53,6 +79,16 @@ export interface StoryViewerStatus {
   accountsDone: number;
   slidesViewed: number;
   delaySeconds: number;
+  source?: StoryAudienceSource;
+  speed?: StorySpeed;
+  /** Turbo fell back to normal speed after Instagram slowed it down */
+  downshifted?: boolean;
+  likersFetched?: number;
+  /** Jobs waiting for the current one to finish */
+  queue?: JobQueueEntry[];
+  queueHeld?: boolean;
+  /** Confirmation shown after adding a job while another one runs */
+  queuedNote?: StoryNote;
   currentUser?: {
     id: string;
     username: string;
@@ -73,6 +109,26 @@ export function formatStoryNote(note: StoryNote | undefined, lang: Language): st
   switch (note.code) {
     case 'signIn':
       return ar ? 'سجّل الدخول إلى إنستقرام أولاً.' : 'Please sign in to Instagram first.';
+    case 'queued':
+      return ar
+        ? `أُضيفت المهمة للطابور (رقم ${note.position}) وستبدأ تلقائياً بعد انتهاء الحالية.`
+        : `Added to the queue (#${note.position}); it starts automatically when the current task ends.`;
+    case 'fetchingLikers':
+      return ar ? `جاري سحب المعجبين… (${note.fetched})` : `Fetching likers… (${note.fetched})`;
+    case 'foundAudience':
+      return ar
+        ? `${note.count} حساب للفحص (${note.commenters} معلّق · ${note.likers} معجب) — جاري فحص الستوريات النشطة…`
+        : `${note.count} accounts to check (${note.commenters} commenters · ${note.likers} likers) — checking active stories…`;
+    case 'turboDownshift':
+      return ar
+        ? 'إنستقرام أبطأ الطلبات — تم التحويل تلقائياً للسرعة العادية لإكمال المهمة بأمان.'
+        : 'Instagram slowed requests down — switched to normal speed automatically to finish safely.';
+    case 'rateLimited': {
+      const reason = localizeError(note.reason, lang);
+      return ar
+        ? `أوقف إنستقرام هذا الإجراء مؤقتاً${reason ? ` (${reason})` : ''}. انتظر قليلاً ثم استأنف الطابور.`
+        : `Instagram paused this action for now${reason ? ` (${reason})` : ''}. Wait a while, then resume the queue.`;
+    }
     case 'fetchingComments':
       return ar ? 'جاري سحب كل المعلّقين على المنشور…' : 'Fetching all post commenters…';
     case 'fetchingCommentsProgress':
@@ -84,11 +140,11 @@ export function formatStoryNote(note: StoryNote | undefined, lang: Language): st
         ? `تم العثور على ${note.count} معلّق — جاري فحص الستوريات النشطة…`
         : `Found ${note.count} commenters — checking active stories…`;
     case 'noCommenters':
-      return ar ? 'لم يتم العثور على معلّقين في هذا المنشور.' : 'No commenters found on this post.';
+      return ar ? 'لم يتم العثور على حسابات (معلّقين أو معجبين) في هذا المنشور.' : 'No commenters or likers found on this post.';
     case 'checking':
       return ar
-        ? `فحص الستوريات: ${note.done} / ${note.total} معلّق · ${note.found} لديهم ستوري${note.failed ? ` · فشل ${note.failed}` : ''}`
-        : `Checking stories: ${note.done} / ${note.total} commenters · ${note.found} with stories${note.failed ? ` · ${note.failed} failed` : ''}`;
+        ? `فحص الستوريات: ${note.done} / ${note.total} حساب · ${note.found} لديهم ستوري${note.failed ? ` · فشل ${note.failed}` : ''}`
+        : `Checking stories: ${note.done} / ${note.total} accounts · ${note.found} with stories${note.failed ? ` · ${note.failed} failed` : ''}`;
     case 'checkFailed': {
       const reason = localizeError(note.reason, lang) || (ar ? 'خطأ غير معروف' : 'unknown error');
       return ar
@@ -97,20 +153,93 @@ export function formatStoryNote(note: StoryNote | undefined, lang: Language): st
     }
     case 'allSeen':
       return ar
-        ? `تم فحص ${note.checked} معلّق · ${note.seenAccounts} لديهم ستوري لكنها مشاهدة مسبقاً (اضغط مسح السجل لإعادة المشاهدة).`
-        : `Checked ${note.checked} commenters · ${note.seenAccounts} have stories you already viewed (press Clear to view again).`;
+        ? `تم فحص ${note.checked} حساب · ${note.seenAccounts} لديهم ستوري لكنها مشاهدة مسبقاً (اضغط مسح السجل لإعادة المشاهدة).`
+        : `Checked ${note.checked} accounts · ${note.seenAccounts} have stories you already viewed (press Clear to view again).`;
     case 'noneActive':
       return ar
-        ? `تم فحص ${note.checked} من ${note.total} معلّق — لا أحد منهم لديه ستوري ظاهر لك حالياً${note.failed ? ` (فشل فحص ${note.failed})` : ''}.`
-        : `Checked ${note.checked} of ${note.total} commenters — none has a story visible to you right now${note.failed ? ` (${note.failed} failed)` : ''}.`;
+        ? `تم فحص ${note.checked} من ${note.total} حساب — لا أحد منهم لديه ستوري ظاهر لك حالياً${note.failed ? ` (فشل فحص ${note.failed})` : ''}.`
+        : `Checked ${note.checked} of ${note.total} accounts — none has a story visible to you right now${note.failed ? ` (${note.failed} failed)` : ''}.`;
     case 'viewing':
       return ar
-        ? `جاري مشاهدة ${note.slides} ستوري لـ ${note.accounts} معلّق…`
-        : `Viewing ${note.slides} stories across ${note.accounts} commenters…`;
+        ? `جاري مشاهدة ${note.slides} ستوري لـ ${note.accounts} حساب…`
+        : `Viewing ${note.slides} stories across ${note.accounts} accounts…`;
     case 'completed':
       return ar
-        ? `اكتملت المشاهدة: ${note.slides} ستوري لـ ${note.accounts} معلّق ✓`
-        : `Completed: viewed ${note.slides} stories across ${note.accounts} commenters ✓`;
+        ? `اكتملت المشاهدة: ${note.slides} ستوري لـ ${note.accounts} حساب ✓`
+        : `Completed: viewed ${note.slides} stories across ${note.accounts} accounts ✓`;
+    case 'raw':
+      return localizeError(note.text, lang);
+  }
+}
+
+// ───────────────────────── comment liker (shared with the panel) ─────────────────────────
+
+export interface CommentLikeTarget {
+  idOrCode: string;
+  shortcode?: string;
+  postUrl?: string;
+  ownerUsername?: string;
+  /** Commenters to like (0 = every commenter) */
+  limit: number;
+}
+
+export type LikeNote =
+  | { code: 'signIn' }
+  | { code: 'queued'; position: number }
+  | { code: 'fetching'; fetched: number }
+  | { code: 'liking'; total: number }
+  | { code: 'noneToLike'; alreadyLiked: number }
+  | { code: 'completed'; liked: number; failed: number }
+  | { code: 'rateLimited'; reason: string; liked: number }
+  | { code: 'raw'; text: string };
+
+export interface CommentLikerStatus {
+  phase: 'idle' | 'fetching' | 'liking' | 'paused' | 'done' | 'stopped' | 'error';
+  targetLabel: string;
+  commentsFetched: number;
+  /** Commenters that will get a like this run */
+  eligible: number;
+  alreadyLiked: number;
+  liked: number;
+  failed: number;
+  limit: number;
+  delaySeconds: number;
+  currentUser?: string;
+  note?: LikeNote;
+  errorNote?: LikeNote;
+  queuedNote?: LikeNote;
+  queue?: JobQueueEntry[];
+  queueHeld?: boolean;
+}
+
+export function formatLikeNote(note: LikeNote | undefined, lang: Language): string {
+  if (!note) return '';
+  const ar = lang === 'ar';
+  switch (note.code) {
+    case 'signIn':
+      return ar ? 'سجّل الدخول إلى إنستقرام أولاً.' : 'Please sign in to Instagram first.';
+    case 'queued':
+      return ar
+        ? `أُضيفت المهمة للطابور (رقم ${note.position}) وستبدأ تلقائياً بعد انتهاء الحالية.`
+        : `Added to the queue (#${note.position}); it starts automatically when the current task ends.`;
+    case 'fetching':
+      return ar ? `جاري سحب التعليقات… (${note.fetched})` : `Fetching comments… (${note.fetched})`;
+    case 'liking':
+      return ar ? `جاري الإعجاب بتعليقات ${note.total} معلّق…` : `Liking comments from ${note.total} commenters…`;
+    case 'noneToLike':
+      return ar
+        ? `لا توجد تعليقات جديدة للإعجاب${note.alreadyLiked ? ` (${note.alreadyLiked} معجب بها مسبقاً)` : ''}.`
+        : `No new comments to like${note.alreadyLiked ? ` (${note.alreadyLiked} already liked)` : ''}.`;
+    case 'completed':
+      return ar
+        ? `اكتمل: تم الإعجاب بتعليقات ${note.liked} معلّق${note.failed ? ` · فشل ${note.failed}` : ''} ✓`
+        : `Completed: liked comments from ${note.liked} commenters${note.failed ? ` · ${note.failed} failed` : ''} ✓`;
+    case 'rateLimited': {
+      const reason = localizeError(note.reason, lang);
+      return ar
+        ? `أوقف إنستقرام الإعجابات مؤقتاً بعد ${note.liked}${reason ? ` (${reason})` : ''}. انتظر ثم استأنف الطابور.`
+        : `Instagram paused likes after ${note.liked}${reason ? ` (${reason})` : ''}. Wait, then resume the queue.`;
+    }
     case 'raw':
       return localizeError(note.text, lang);
   }

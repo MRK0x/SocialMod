@@ -21,6 +21,7 @@ export class Diagnostics {
     commentsPosted: 0,
     commentsHarvested: 0,
     storiesViewed: 0,
+    commentsLiked: 0,
     lastError: '',
   };
 

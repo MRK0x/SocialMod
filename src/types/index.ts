@@ -206,6 +206,20 @@ export interface RadarSettings {
   storyMaxPerDay: number;
   /** User-chosen delay in seconds between each story view (0..60) */
   storyDelaySeconds: number;
+  /** normal = sequential with storyDelaySeconds; turbo = parallel views with a tiny gap */
+  storySpeed: 'normal' | 'turbo';
+  /** Whose stories to watch: commenters, likers, or both */
+  storySource: 'commenters' | 'likers' | 'both';
+  /** Max accounts checked per post (1..3000) */
+  storyAudienceLimit: number;
+  /** Slides watched per account (0 = all) */
+  storySlidesPerAccount: number;
+  /** Which slides come first when only some are watched */
+  storySlideOrder: 'oldest' | 'newest';
+  /** Commenters whose comment gets a like per run (0 = every commenter) */
+  commentLikeLimit: number;
+  /** Delay in seconds between comment likes (0.5..120) */
+  commentLikeDelaySeconds: number;
 }
 
 export interface UserSettings {
@@ -318,6 +332,13 @@ export const DEFAULT_SETTINGS: UserSettings = {
     storyMaxPerHour: 0,
     storyMaxPerDay: 0,
     storyDelaySeconds: 2,
+    storySpeed: 'normal',
+    storySource: 'commenters',
+    storyAudienceLimit: 1000,
+    storySlidesPerAccount: 0,
+    storySlideOrder: 'oldest',
+    commentLikeLimit: 100,
+    commentLikeDelaySeconds: 3,
   },
   policy: {
     music: { enabled: false, action: 'mute', licensed: true, inVideo: false, sensitivity: 'medium' },
@@ -376,6 +397,7 @@ export interface DiagnosticsSnapshot {
   commentsPosted: number;
   commentsHarvested: number;
   storiesViewed: number;
+  commentsLiked: number;
   lastError: string;
 }
 

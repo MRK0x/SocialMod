@@ -1,8 +1,11 @@
 import { Diagnostics } from '../core/diagnostics';
-import { IgUserStoryReel, IgWeb } from '../core/ig/web';
+import { IgRateLimitError, IgUserStoryReel, IgWeb } from '../core/ig/web';
 import { SettingsManager } from '../core/settings';
+import { JobOutcome, QueuedJob, SerialJobQueue } from './job-queue';
 import {
   formatStoryNote,
+  STORY_AUDIENCE_MAX,
+  StoryAudienceSource,
   StoryNote,
   StoryViewerStatus,
   StoryViewerTarget,
@@ -27,6 +30,34 @@ interface StoredStoryLedger {
 const STORAGE_KEY = 'socialmodStoryViewerLedger';
 const SLIDE_TTL_MS = 36 * 60 * 60 * 1000;
 const MAX_LOG = 200;
+const QUEUE_KEY = 'socialmodStoryQueue';
+/** Parallel story views in Turbo */
+const TURBO_WORKERS = 4;
+/** Pause after Instagram slows Turbo down, before continuing at normal speed */
+const DOWNSHIFT_PAUSE_MS = 30_000;
+
+interface AudienceUser {
+  id: string;
+  username: string;
+  hasHint: boolean;
+}
+
+interface AccountRun {
+  reel: IgUserStoryReel;
+  slides: IgUserStoryReel['slides'];
+  done: number;
+  viewed: number;
+  lastVia: 'graphql' | 'rest';
+}
+
+interface SlideTask {
+  acc: AccountRun;
+  slideIdx: number;
+}
+
+function isRateLimit(err: unknown): boolean {
+  return err instanceof IgRateLimitError || Boolean((err as { rateLimited?: boolean } | null)?.rateLimited);
+}
 
 export class CommenterStoryViewer {
   private static ledger: StoredStoryLedger = {
@@ -49,6 +80,8 @@ export class CommenterStoryViewer {
     slidesViewed: 0,
     delaySeconds: 2,
     ghostBypassed: false,
+    queue: [],
+    queueHeld: false,
   };
   private static listeners: Array<(s: StoryViewerStatus) => void> = [];
   private static logListeners: Array<() => void> = [];
@@ -56,9 +89,16 @@ export class CommenterStoryViewer {
   private static runToken = 0;
   private static cancelled = false;
   private static paused = false;
-  private static resumeResolver: (() => void) | null = null;
-  private static sleepAbort: (() => void) | null = null;
+  private static resumeResolvers: Array<() => void> = [];
+  private static sleepAborts = new Set<() => void>();
   private static bypassActive = false;
+  private static persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private static readonly queue = new SerialJobQueue<StoryViewerTarget>(
+    QUEUE_KEY,
+    (job) => CommenterStoryViewer.runJob(job),
+    () => CommenterStoryViewer.syncQueueStatus()
+  );
 
   public static async init(): Promise<void> {
     if (this.loaded) return;
@@ -90,10 +130,18 @@ export class CommenterStoryViewer {
         if (this.bypassActive) {
           void this.setGhostBypass(false);
         }
+        this.flushPersist();
       });
 
       this.loaded = true;
       this.emitLog();
+
+      // A reload mid-run must not lose work: resume this tab's saved queue
+      if (this.queue.restore() && IgWeb.myId()) {
+        setTimeout(() => {
+          if (!this.queue.snapshot().held) this.queue.resume();
+        }, 3000);
+      }
     })();
 
     return this.initPromise;
@@ -142,6 +190,11 @@ export class CommenterStoryViewer {
     }
   }
 
+  private static syncQueueStatus(): void {
+    const snap = this.queue.snapshot();
+    this.updateStatus({ queue: snap.items, queueHeld: snap.held });
+  }
+
   private static emitLog(): void {
     for (const cb of this.logListeners) {
       try {
@@ -160,6 +213,10 @@ export class CommenterStoryViewer {
   }
 
   private static async persist(): Promise<void> {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
     this.pruneLedger();
     try {
       await chrome.storage.local.set({ [STORAGE_KEY]: this.ledger });
@@ -167,6 +224,19 @@ export class CommenterStoryViewer {
       // Ignored
     }
     this.emitLog();
+  }
+
+  /** Batches ledger writes (Turbo marks several slides per second). */
+  private static schedulePersist(): void {
+    if (this.persistTimer) return;
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      void this.persist();
+    }, 800);
+  }
+
+  private static flushPersist(): void {
+    if (this.persistTimer) void this.persist();
   }
 
   public static async clearLog(): Promise<void> {
@@ -183,6 +253,11 @@ export class CommenterStoryViewer {
     return Math.round(sec * 1000);
   }
 
+  /** Live speed: switching Normal/Turbo in the panel applies to the running job. */
+  private static turboWanted(): boolean {
+    return SettingsManager.get().radar?.storySpeed === 'turbo';
+  }
+
   // ───────────────────────── controls ─────────────────────────
 
   public static pause(): void {
@@ -195,25 +270,47 @@ export class CommenterStoryViewer {
     if (!this.paused) return;
     this.paused = false;
     this.updateStatus({ phase: 'viewing' });
-    this.resumeResolver?.();
-    this.resumeResolver = null;
+    this.wakeAll();
   }
 
+  /** Stops the current job; the next queued job (if any) starts by itself. */
   public static stop(): void {
     if (!this.isRunning()) return;
     this.cancelled = true;
     this.paused = false;
-    this.resumeResolver?.();
-    this.resumeResolver = null;
-    this.sleepAbort?.();
-    this.sleepAbort = null;
+    this.wakeAll();
     this.updateStatus({ phase: 'stopped', currentUser: undefined });
+  }
+
+  /** Stops the current job and drops everything waiting in the queue. */
+  public static stopAll(): void {
+    this.queue.clear();
+    this.stop();
+  }
+
+  public static queueRemove(id: string): void {
+    this.queue.remove(id);
+  }
+
+  public static queueClear(): void {
+    this.queue.clear();
+  }
+
+  public static queueResume(): void {
+    this.queue.resume();
+  }
+
+  private static wakeAll(): void {
+    const resolvers = this.resumeResolvers;
+    this.resumeResolvers = [];
+    for (const r of resolvers) r();
+    for (const abort of Array.from(this.sleepAborts)) abort();
   }
 
   private static async waitIfPaused(token: number): Promise<boolean> {
     while (this.paused && !this.cancelled && token === this.runToken) {
       await new Promise<void>((resolve) => {
-        this.resumeResolver = resolve;
+        this.resumeResolvers.push(resolve);
       });
     }
     return !this.cancelled && token === this.runToken;
@@ -224,15 +321,17 @@ export class CommenterStoryViewer {
       return !this.cancelled && token === this.runToken && (await this.waitIfPaused(token));
     }
     await new Promise<void>((resolve) => {
+      let abort: () => void = () => {};
       const id = setTimeout(() => {
-        this.sleepAbort = null;
+        this.sleepAborts.delete(abort);
         resolve();
       }, ms);
-      this.sleepAbort = () => {
+      abort = () => {
         clearTimeout(id);
-        this.sleepAbort = null;
+        this.sleepAborts.delete(abort);
         resolve();
       };
+      this.sleepAborts.add(abort);
     });
     if (this.cancelled || token !== this.runToken) return false;
     return this.waitIfPaused(token);
@@ -249,45 +348,168 @@ export class CommenterStoryViewer {
     this.updateStatus({ ghostBypassed: active });
   }
 
-  // ───────────────────────── main unlimited runner ─────────────────────────
+  // ───────────────────────── queue entry points ─────────────────────────
 
   /**
-   * Manually triggered directly on any post the user stops on (no AI scan required).
-   * Pulls ALL commenters, finds ALL active unseen stories, and views every slide
-   * using the user's exact configured delay in seconds — no artificial limits.
+   * Queues a story job for a post. If nothing runs it starts now; otherwise it waits
+   * for the running job (and any earlier ones) to finish. Options not given on the
+   * target are frozen from the current settings so a queued job keeps what you chose.
    */
-  public static async startForPost(target: StoryViewerTarget): Promise<void> {
+  public static async enqueue(target: StoryViewerTarget): Promise<{ position: number; duplicate: boolean }> {
     await this.init();
-    if (this.isRunning()) {
-      this.stop();
+    const r = SettingsManager.get().radar;
+    const frozen: StoryViewerTarget = {
+      ...target,
+      source: target.source ?? r?.storySource ?? 'commenters',
+      audienceLimit: Math.max(1, Math.min(STORY_AUDIENCE_MAX, Math.round(target.audienceLimit ?? r?.storyAudienceLimit ?? 1000))),
+      slidesPerAccount: Math.max(0, Math.round(target.slidesPerAccount ?? r?.storySlidesPerAccount ?? 0)),
+      slideOrder: target.slideOrder ?? r?.storySlideOrder ?? 'oldest',
+    };
+    const key = `${String(target.shortcode || target.idOrCode)}|${frozen.source}`;
+    const label = this.labelFor(frozen);
+    const res = this.queue.enqueue(key, label, frozen);
+    if (res.position > 0 && !res.duplicate && this.isRunning()) {
+      // Show the confirmation without disturbing the running job's own note
+      this.updateStatus({ queuedNote: { code: 'queued', position: res.position } });
+    }
+    return res;
+  }
+
+  /** Back-compat name used by in-page entry points: never cancels a running job. */
+  public static async startForPost(target: StoryViewerTarget): Promise<void> {
+    await this.enqueue(target);
+  }
+
+  private static labelFor(target: StoryViewerTarget): string {
+    return target.ownerUsername
+      ? `@${target.ownerUsername}${target.shortcode ? ` · ${target.shortcode}` : ''}`
+      : target.shortcode || target.idOrCode;
+  }
+
+  // ───────────────────────── audience ─────────────────────────
+
+  private static async collectAudience(
+    target: StoryViewerTarget,
+    myId: string,
+    turbo: boolean,
+    isStopped: () => boolean
+  ): Promise<{ users: AudienceUser[]; commenters: number; likers: number }> {
+    const limit = Math.max(1, Math.min(STORY_AUDIENCE_MAX, target.audienceLimit ?? 1000));
+    const source: StoryAudienceSource = target.source ?? 'commenters';
+
+    const commenters = new Map<string, AudienceUser>();
+    if (source !== 'likers') {
+      const comments = await IgWeb.getComments(target.idOrCode, {
+        maxPages: 0,
+        maxComments: 0,
+        pageDelayMs: turbo ? 40 : 160,
+        includeReplies: true,
+        shouldCancel: isStopped,
+        stopWhen: (items) => {
+          const ids = new Set<string>();
+          for (const c of items) {
+            if (c.user?.id && c.user.id !== myId) ids.add(c.user.id);
+          }
+          return ids.size >= limit;
+        },
+        onPage: (fetched, page) => {
+          this.updateStatus({
+            commentsFetched: fetched,
+            note: { code: 'fetchingCommentsProgress', fetched, page },
+          });
+        },
+      });
+      for (const c of comments) {
+        const uid = c.user?.id;
+        if (!uid || uid === myId || !/^\d+$/.test(uid) || commenters.has(uid)) continue;
+        commenters.set(uid, {
+          id: uid,
+          username: c.user.username,
+          hasHint: Boolean(c.user.latestReelMedia && c.user.latestReelMedia > 0),
+        });
+      }
     }
 
+    const likers = new Map<string, AudienceUser>();
+    if (source !== 'commenters' && !isStopped()) {
+      this.updateStatus({ note: { code: 'fetchingLikers', fetched: 0 } });
+      try {
+        const list = await IgWeb.getLikers(target.idOrCode, {
+          max: limit + 1,
+          pageDelayMs: turbo ? 60 : 250,
+          shouldCancel: isStopped,
+          onPage: (fetched) => {
+            this.updateStatus({ likersFetched: fetched, note: { code: 'fetchingLikers', fetched } });
+          },
+        });
+        for (const u of list) {
+          if (u.id === myId || likers.has(u.id)) continue;
+          likers.set(u.id, {
+            id: u.id,
+            username: u.username,
+            hasHint: Boolean(u.latestReelMedia && u.latestReelMedia > 0),
+          });
+        }
+      } catch (err) {
+        // With "both", commenters alone still make a useful run
+        if (source === 'likers' || isRateLimit(err)) throw err;
+        Diagnostics.error('StoryViewerLikers', err);
+      }
+    }
+
+    // Merge: alternate commenters and likers so both are represented within the limit
+    const merged: AudienceUser[] = [];
+    const seen = new Set<string>();
+    const a = Array.from(commenters.values());
+    const b = Array.from(likers.values());
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      for (const u of [a[i], b[i]]) {
+        if (u && !seen.has(u.id)) {
+          seen.add(u.id);
+          merged.push(u);
+        }
+      }
+    }
+    // Accounts that advertise an active story go first, then keep the limit
+    const ordered = merged
+      .map((u, i) => ({ u, i }))
+      .sort((x, y) => Number(y.u.hasHint) - Number(x.u.hasHint) || x.i - y.i)
+      .map((x) => x.u)
+      .slice(0, limit);
+
+    return {
+      users: ordered,
+      commenters: ordered.filter((u) => commenters.has(u.id)).length,
+      likers: ordered.filter((u) => !commenters.has(u.id)).length,
+    };
+  }
+
+  // ───────────────────────── job runner ─────────────────────────
+
+  private static async runJob(job: QueuedJob<StoryViewerTarget>): Promise<JobOutcome> {
+    const target = job.target;
     const myId = IgWeb.myId();
     if (!myId) {
-      this.updateStatus({
-        phase: 'error',
-        errorNote: { code: 'signIn' },
-      });
-      return;
+      this.updateStatus({ phase: 'error', errorNote: { code: 'signIn' } });
+      return 'hold';
     }
 
     const token = ++this.runToken;
     this.cancelled = false;
     this.paused = false;
+    const isStopped = () => this.cancelled || token !== this.runToken;
 
     const configuredDelay =
       target.delaySeconds !== undefined
         ? Math.max(0, Math.min(60, target.delaySeconds))
         : Math.max(0, Math.min(60, SettingsManager.get().radar?.storyDelaySeconds ?? 2));
-
-    const label = target.ownerUsername
-      ? `@${target.ownerUsername}${target.shortcode ? ` · ${target.shortcode}` : ''}`
-      : target.shortcode || target.idOrCode;
+    const turboAtStart = this.turboWanted();
 
     this.updateStatus({
       phase: 'fetching_comments',
-      targetLabel: label,
+      targetLabel: job.label,
       commentsFetched: 0,
+      likersFetched: 0,
       commentersFound: 0,
       commentersChecked: 0,
       commentersFailed: 0,
@@ -296,69 +518,45 @@ export class CommenterStoryViewer {
       accountsDone: 0,
       slidesViewed: 0,
       delaySeconds: configuredDelay,
+      source: target.source,
+      speed: turboAtStart ? 'turbo' : 'normal',
+      downshifted: false,
       currentUser: undefined,
       ghostBypassed: false,
-      note: { code: 'fetchingComments' },
+      note: target.source === 'likers' ? { code: 'fetchingLikers', fetched: 0 } : { code: 'fetchingComments' },
       errorNote: undefined,
+      queuedNote: undefined,
     });
 
-    const isStopped = () => this.cancelled || token !== this.runToken;
-
+    let outcome: JobOutcome = 'next';
     try {
-      // 1. Pull ALL comments + threaded replies (no artificial cap)
-      const comments = await IgWeb.getComments(target.idOrCode, {
-        maxPages: 0,
-        maxComments: 0,
-        pageDelayMs: 160,
-        includeReplies: true,
-        shouldCancel: isStopped,
-        onPage: (fetched, page) => {
-          this.updateStatus({
-            commentsFetched: fetched,
-            note: { code: 'fetchingCommentsProgress', fetched, page },
-          });
-        },
-      });
+      // 1. Audience: commenters and/or likers, up to the chosen limit
+      const audience = await this.collectAudience(target, myId, turboAtStart, isStopped);
+      if (isStopped()) return 'next';
 
-      if (isStopped()) return;
-
-      // Deduplicate ALL unique commenters (skip self), putting users with active-story hints first
-      const userMap = new Map<string, { id: string; username: string; hasHint: boolean }>();
-      for (const c of comments) {
-        const uid = c.user?.id;
-        if (!uid || uid === myId || !/^\d+$/.test(uid)) continue;
-        if (userMap.has(uid)) continue;
-        userMap.set(uid, {
-          id: uid,
-          username: c.user.username,
-          hasHint: Boolean(c.user.latestReelMedia && c.user.latestReelMedia > 0),
-        });
-      }
-
-      const uniqueUsers = Array.from(userMap.values()).sort((a, b) => Number(b.hasHint) - Number(a.hasHint));
-
+      const uniqueUsers = audience.users;
       this.updateStatus({
         phase: 'checking_stories',
         commentersFound: uniqueUsers.length,
-        commentersChecked: 0,
-        commentersFailed: 0,
-        note: { code: 'foundCommenters', count: uniqueUsers.length },
+        note: {
+          code: 'foundAudience',
+          count: uniqueUsers.length,
+          commenters: audience.commenters,
+          likers: audience.likers,
+        },
       });
 
       if (!uniqueUsers.length) {
-        this.updateStatus({
-          phase: 'done',
-          note: { code: 'noCommenters' },
-        });
-        return;
+        this.updateStatus({ phase: 'done', note: { code: 'noCommenters' } });
+        return 'next';
       }
 
-      // 2. Who has an active story: GraphQL Standalone query, 10 commenters per request.
-      //    Every commenter ends up checked (story / no story) or failed — never silently "no story".
+      // 2. Who has an active story (10 accounts per request). Failures are counted, never hidden.
       const discovery = await IgWeb.discoverStories(
         uniqueUsers.map((u) => ({ id: u.id, username: u.username })),
         {
           shouldCancel: isStopped,
+          batchDelayMs: this.turboWanted() ? 60 : 350,
           onProgress: ({ checked, failed, total, found }) => {
             this.updateStatus({
               commentersChecked: checked,
@@ -369,41 +567,39 @@ export class CommenterStoryViewer {
           },
         }
       );
-      const reels = discovery.reels;
 
       if (!isStopped() && discovery.checked === 0 && discovery.failed > 0) {
         this.updateStatus({
           phase: 'error',
           errorNote: { code: 'checkFailed', reason: discovery.error || '' },
         });
-        return;
+        return 'next';
       }
+      if (isStopped()) return 'next';
 
-      if (isStopped()) return;
-
-      // Queue ALL unseen active slides per commenter (chronological order)
-      const queue: Array<{ reel: IgUserStoryReel; slides: IgUserStoryReel['slides'] }> = [];
+      // 3. Slides to watch per account: unseen only, ordered, trimmed to the per-account count
+      const perAccount = Math.max(0, target.slidesPerAccount ?? 0);
+      const newestFirst = target.slideOrder === 'newest';
+      const accounts: AccountRun[] = [];
       let totalSlides = 0;
       let alreadySeenAccounts = 0;
-      for (const reel of reels) {
+      for (const reel of discovery.reels) {
         if (reel.ownerId === myId) continue;
-        const unseen = [...reel.slides]
+        let unseen = reel.slides
           .filter((s) => !s.isSeen && !this.ledger.viewedSlides[s.pk])
-          .sort((a, b) => a.takenAt - b.takenAt);
+          .sort((x, y) => (newestFirst ? y.takenAt - x.takenAt : x.takenAt - y.takenAt));
+        if (perAccount > 0) unseen = unseen.slice(0, perAccount);
         if (!unseen.length) {
           alreadySeenAccounts++;
           continue;
         }
-        queue.push({ reel, slides: unseen });
+        accounts.push({ reel, slides: unseen, done: 0, viewed: 0, lastVia: 'rest' });
         totalSlides += unseen.length;
       }
 
-      this.updateStatus({
-        activeAccounts: queue.length,
-        totalSlides,
-      });
+      this.updateStatus({ activeAccounts: accounts.length, totalSlides });
 
-      if (!queue.length) {
+      if (!accounts.length) {
         this.updateStatus({
           phase: 'done',
           note:
@@ -411,7 +607,7 @@ export class CommenterStoryViewer {
               ? { code: 'allSeen', checked: discovery.checked, seenAccounts: alreadySeenAccounts }
               : { code: 'noneActive', checked: discovery.checked, total: uniqueUsers.length, failed: discovery.failed },
         });
-        return;
+        return 'next';
       }
 
       // Coordinate with Ghost Story if enabled
@@ -423,95 +619,175 @@ export class CommenterStoryViewer {
 
       this.updateStatus({
         phase: 'viewing',
-        note: { code: 'viewing', slides: totalSlides, accounts: queue.length },
+        note: { code: 'viewing', slides: totalSlides, accounts: accounts.length },
       });
 
-      let accountsDone = 0;
-      let slidesViewed = 0;
-
-      // 3. View EVERY active story slide for EVERY commenter using the user's exact delay
-      for (let accIdx = 0; accIdx < queue.length; accIdx++) {
-        if (!(await this.waitIfPaused(token))) break;
-        const { reel, slides } = queue[accIdx];
-        let viewedForUser = 0;
-        let lastVia: 'graphql' | 'rest' = 'rest';
-
-        for (let sIdx = 0; sIdx < slides.length; sIdx++) {
-          if (!(await this.waitIfPaused(token))) break;
-
-          const slide = slides[sIdx];
-          this.updateStatus({
-            delaySeconds: this.currentDelayMs() / 1000,
-            currentUser: {
-              id: reel.ownerId,
-              username: reel.username || reel.ownerId,
-              picUrl: reel.picUrl,
-              slideIndex: sIdx + 1,
-              slideTotal: slides.length,
-            },
-          });
-
-          try {
-            const res = await IgWeb.markStorySeen(reel.ownerId, slide.pk, slide.takenAt, reel.reelId);
-            lastVia = res.via;
-            const now = Date.now();
-            this.ledger.viewedSlides[slide.pk] = now;
-            viewedForUser++;
-            slidesViewed++;
-            Diagnostics.bump('storiesViewed');
-            this.updateStatus({ slidesViewed });
-            await this.persist();
-          } catch (err: any) {
-            // Log error on single slide and continue unless Instagram actively rejects session
-            Diagnostics.error('StoryViewerSlide', err);
-          }
-
-          const hasMoreSlides = sIdx + 1 < slides.length || accIdx + 1 < queue.length;
-          if (hasMoreSlides && !isStopped()) {
-            const waitMs = this.currentDelayMs();
-            if (!(await this.waitDelay(waitMs, token))) break;
-          }
-        }
-
-        if (viewedForUser > 0) {
-          accountsDone++;
-          this.ledger.log = [
-            {
-              userId: reel.ownerId,
-              username: reel.username || reel.ownerId,
-              picUrl: reel.picUrl,
-              slidesViewed: viewedForUser,
-              postShortcode: target.shortcode,
-              postUrl: target.postUrl,
-              via: lastVia,
-              at: Date.now(),
-            },
-            ...this.ledger.log,
-          ].slice(0, MAX_LOG);
-          this.updateStatus({ accountsDone });
-          await this.persist();
-        }
-      }
-
-      if (!isStopped()) {
+      const result = await this.viewAll(accounts, target, token, isStopped);
+      if (result.rateLimitReason !== undefined) {
+        this.updateStatus({
+          phase: 'error',
+          currentUser: undefined,
+          errorNote: { code: 'rateLimited', reason: result.rateLimitReason },
+        });
+        outcome = 'hold';
+      } else if (!isStopped()) {
         this.updateStatus({
           phase: 'done',
           currentUser: undefined,
-          note: { code: 'completed', slides: slidesViewed, accounts: accountsDone },
+          note: { code: 'completed', slides: result.slidesViewed, accounts: result.accountsDone },
         });
       }
     } catch (err: any) {
       if (!isStopped()) {
-        this.updateStatus({
-          phase: 'error',
-          currentUser: undefined,
-          errorNote: { code: 'raw', text: err?.message || String(err) },
-        });
+        if (isRateLimit(err)) {
+          this.updateStatus({
+            phase: 'error',
+            currentUser: undefined,
+            errorNote: { code: 'rateLimited', reason: err?.message || '' },
+          });
+          outcome = 'hold';
+        } else {
+          this.updateStatus({
+            phase: 'error',
+            currentUser: undefined,
+            errorNote: { code: 'raw', text: err?.message || String(err) },
+          });
+        }
       }
     } finally {
       if (this.bypassActive) {
         await this.setGhostBypass(false);
       }
+      await this.persist();
     }
+    return outcome;
+  }
+
+  /**
+   * Views every queued slide. Normal: one worker, your delay between views.
+   * Turbo: several workers with a short random gap; if Instagram rate-limits, Turbo
+   * drops to normal speed once (after a pause) and only a second limit ends the job.
+   */
+  private static async viewAll(
+    accounts: AccountRun[],
+    target: StoryViewerTarget,
+    token: number,
+    isStopped: () => boolean
+  ): Promise<{ slidesViewed: number; accountsDone: number; rateLimitReason?: string }> {
+    const tasks: SlideTask[] = [];
+    for (const acc of accounts) {
+      acc.slides.forEach((_, slideIdx) => tasks.push({ acc, slideIdx }));
+    }
+
+    let next = 0;
+    let slidesViewed = 0;
+    let accountsDone = 0;
+    let downshifted = false;
+    let downshiftAt = 0;
+    let halted = false;
+    let rateLimitReason: string | undefined;
+
+    const turboNow = () => this.turboWanted() && !downshifted;
+
+    const finishAccount = (acc: AccountRun) => {
+      if (acc.done < acc.slides.length) return;
+      if (acc.viewed > 0) {
+        accountsDone++;
+        this.ledger.log = [
+          {
+            userId: acc.reel.ownerId,
+            username: acc.reel.username || acc.reel.ownerId,
+            picUrl: acc.reel.picUrl,
+            slidesViewed: acc.viewed,
+            postShortcode: target.shortcode,
+            postUrl: target.postUrl,
+            via: acc.lastVia,
+            at: Date.now(),
+          },
+          ...this.ledger.log,
+        ].slice(0, MAX_LOG);
+        this.updateStatus({ accountsDone });
+        this.schedulePersist();
+      }
+    };
+
+    const worker = async (wi: number): Promise<void> => {
+      while (!halted) {
+        if (!(await this.waitIfPaused(token))) return;
+        if (wi > 0 && !turboNow()) return; // extra workers only live while Turbo is on
+        const i = next++;
+        if (i >= tasks.length) return;
+        const task = tasks[i];
+        const { acc } = task;
+        const slide = acc.slides[task.slideIdx];
+
+        this.updateStatus({
+          speed: turboNow() ? 'turbo' : 'normal',
+          delaySeconds: this.currentDelayMs() / 1000,
+          currentUser: {
+            id: acc.reel.ownerId,
+            username: acc.reel.username || acc.reel.ownerId,
+            picUrl: acc.reel.picUrl,
+            slideIndex: task.slideIdx + 1,
+            slideTotal: acc.slides.length,
+          },
+        });
+
+        try {
+          const res = await IgWeb.markStorySeen(acc.reel.ownerId, slide.pk, slide.takenAt, acc.reel.reelId);
+          acc.lastVia = res.via;
+          this.ledger.viewedSlides[slide.pk] = Date.now();
+          acc.viewed++;
+          slidesViewed++;
+          Diagnostics.bump('storiesViewed');
+          this.updateStatus({ slidesViewed });
+          this.schedulePersist();
+        } catch (err: any) {
+          if (isRateLimit(err)) {
+            const withinDownshift = downshifted && Date.now() - downshiftAt < DOWNSHIFT_PAUSE_MS + 5000;
+            if (!downshifted && this.turboWanted()) {
+              downshifted = true;
+              downshiftAt = Date.now();
+              this.updateStatus({ downshifted: true, speed: 'normal', note: { code: 'turboDownshift' } });
+            }
+            if (downshifted && (withinDownshift || Date.now() - downshiftAt < 1000)) {
+              tasks.push(task); // retry this slide later at normal speed
+              if (wi > 0) return;
+              if (!(await this.waitDelay(DOWNSHIFT_PAUSE_MS, token))) return;
+              this.updateStatus({ note: { code: 'viewing', slides: tasks.length - next, accounts: accounts.length } });
+              continue;
+            }
+            halted = true;
+            rateLimitReason = err?.message || '';
+            return;
+          }
+          Diagnostics.error('StoryViewerSlide', err);
+        }
+
+        acc.done++;
+        finishAccount(acc);
+
+        if (next < tasks.length && !isStopped()) {
+          const gap = turboNow() ? 120 + Math.floor(Math.random() * 180) : this.currentDelayMs();
+          if (!(await this.waitDelay(gap, token))) return;
+        }
+      }
+    };
+
+    const workers = this.turboWanted() ? TURBO_WORKERS : 1;
+    await Promise.all(Array.from({ length: workers }, (_, wi) => worker(wi)));
+    // Slides re-queued by a Turbo worker that already exited are finished here at normal speed
+    while (next < tasks.length && !halted && !isStopped()) {
+      await worker(0);
+    }
+
+    // Accounts cut short by a stop still get their log line
+    for (const acc of accounts) {
+      if (acc.done < acc.slides.length && acc.viewed > 0) {
+        acc.done = acc.slides.length;
+        finishAccount(acc);
+      }
+    }
+    return { slidesViewed, accountsDone, rateLimitReason };
   }
 }

@@ -13,6 +13,7 @@ import { findHeaderName, findMessagesScroller, threadId as getDmThreadId } from 
 import { ProfileTools } from '../modules/extras/feed/profile-tools';
 import { RadarAnalyzer } from '../radar/analyzer';
 import { RadarLiveStatus, RadarRuntime } from '../radar/runtime';
+import { CommentLiker } from '../radar/comment-liker';
 import { CommenterStoryViewer } from '../radar/story-viewer';
 import { RadarVault } from '../radar/vault';
 import type { AiAction, PlatformId, RadarCommentStyle } from '../types';
@@ -69,6 +70,18 @@ const WHITELISTED_METHODS = new Set<BridgeMethod>([
   'stories.resume',
   'stories.stop',
   'stories.clearLog',
+  'stories.stopAll',
+  'stories.queueRemove',
+  'stories.queueClear',
+  'stories.queueResume',
+  'likes.start',
+  'likes.pause',
+  'likes.resume',
+  'likes.stop',
+  'likes.stopAll',
+  'likes.queueRemove',
+  'likes.queueClear',
+  'likes.queueResume',
   'studio.open',
   'composer.open',
   'profile.copy',
@@ -431,14 +444,14 @@ async function dispatchMethod(
         typeof rawOpts.delaySeconds === 'number' && Number.isFinite(rawOpts.delaySeconds)
           ? Math.max(0, Math.min(60, rawOpts.delaySeconds))
           : undefined;
-      void CommenterStoryViewer.startForPost({
+      const queued = await CommenterStoryViewer.enqueue({
         idOrCode: target.idOrCode,
         shortcode: target.shortcode,
         postUrl: target.postUrl,
         ownerUsername: target.ownerUsername,
         delaySeconds: delay,
       });
-      return { started: true, target };
+      return { started: queued.position === 0 && !queued.duplicate, ...queued, target };
     }
 
     case 'stories.pause': {
@@ -458,6 +471,78 @@ async function dispatchMethod(
 
     case 'stories.clearLog': {
       await CommenterStoryViewer.clearLog();
+      return { ok: true };
+    }
+
+    case 'stories.stopAll': {
+      CommenterStoryViewer.stopAll();
+      return { ok: true };
+    }
+
+    case 'stories.queueRemove': {
+      CommenterStoryViewer.queueRemove(String(args[0] || ''));
+      return { ok: true };
+    }
+
+    case 'stories.queueClear': {
+      CommenterStoryViewer.queueClear();
+      return { ok: true };
+    }
+
+    case 'stories.queueResume': {
+      CommenterStoryViewer.queueResume();
+      return { ok: true };
+    }
+
+    case 'likes.start': {
+      const rawOpts = (args[0] && typeof args[0] === 'object' ? args[0] : {}) as { limit?: number };
+      const target = resolveStoriesTargetInPage();
+      if (!target) throw new Error('Post not found.');
+      const fallback = SettingsManager.get().radar?.commentLikeLimit ?? 100;
+      const limit =
+        typeof rawOpts.limit === 'number' && Number.isFinite(rawOpts.limit) ? Math.max(0, Math.round(rawOpts.limit)) : fallback;
+      const queued = CommentLiker.enqueue({
+        idOrCode: target.idOrCode,
+        shortcode: target.shortcode,
+        postUrl: target.postUrl,
+        ownerUsername: target.ownerUsername,
+        limit,
+      });
+      return { started: queued.position === 0 && !queued.duplicate, ...queued, target };
+    }
+
+    case 'likes.pause': {
+      CommentLiker.pause();
+      return { ok: true };
+    }
+
+    case 'likes.resume': {
+      CommentLiker.resume();
+      return { ok: true };
+    }
+
+    case 'likes.stop': {
+      CommentLiker.stop();
+      return { ok: true };
+    }
+
+    case 'likes.stopAll': {
+      CommentLiker.stopAll();
+      return { ok: true };
+    }
+
+    case 'likes.queueRemove': {
+      CommentLiker.queueRemove(String(args[0] || ''));
+      return { ok: true };
+    }
+
+    case 'likes.queueClear': {
+      CommentLiker.queueClear();
+      return { ok: true };
+    }
+
+    case 'likes.queueResume': {
+      CommentLiker.queueResume();
       return { ok: true };
     }
 
@@ -589,6 +674,13 @@ export function startBridgeContent(platformId: PlatformId): void {
       if (connectedPorts.size === 0) return;
       emitBridgeEvent('stories.log', JSON.parse(JSON.stringify(CommenterStoryViewer.getLog())));
     });
+
+    // Comment liker status push (likes are seconds apart, so no throttling needed)
+    CommentLiker.init();
+    CommentLiker.onStatus((st) => {
+      if (connectedPorts.size === 0) return;
+      emitBridgeEvent('likes.status', JSON.parse(JSON.stringify(st)));
+    });
   }
 
   chrome.runtime.onConnect.addListener((port) => {
@@ -605,6 +697,7 @@ export function startBridgeContent(platformId: PlatformId): void {
       emitBridgeEvent('radar.status', sanitizeRadarStatus(RadarRuntime.getStatus()), port);
       emitBridgeEvent('stories.status', JSON.parse(JSON.stringify(CommenterStoryViewer.getStatus())), port);
       emitBridgeEvent('stories.log', JSON.parse(JSON.stringify(CommenterStoryViewer.getLog())), port);
+      emitBridgeEvent('likes.status', JSON.parse(JSON.stringify(CommentLiker.getStatus())), port);
       emitBridgeEvent('profileTools.status', ProfileTools.getBridgeStatus(), port);
     }
 

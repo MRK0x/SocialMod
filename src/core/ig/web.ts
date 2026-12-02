@@ -43,6 +43,8 @@ export interface IgCommentItem {
   text: string;
   likeCount: number;
   createdAt: number;
+  /** True when the signed-in account already liked this comment */
+  hasLiked?: boolean;
   user: {
     id: string;
     username: string;
@@ -52,6 +54,15 @@ export interface IgCommentItem {
     isVerified?: boolean;
     latestReelMedia?: number;
   };
+}
+
+export interface IgLikerItem {
+  id: string;
+  username: string;
+  fullName?: string;
+  picUrl?: string;
+  isPrivate?: boolean;
+  latestReelMedia?: number;
 }
 
 export interface IgStorySlide {
@@ -817,6 +828,89 @@ export class IgWeb {
   }
 
   /**
+   * Fetches the accounts that liked a post or Reel (web `likers` endpoint, same-origin).
+   * Follows `next_max_id` when Instagram pages the list; stops at `max` (0 = everything returned).
+   */
+  public static async getLikers(
+    idOrCode: string,
+    opts: {
+      max?: number;
+      pageDelayMs?: number;
+      shouldCancel?: () => boolean;
+      onPage?: (count: number, page: number) => void;
+    } = {}
+  ): Promise<IgLikerItem[]> {
+    const pk = this.resolvePk(idOrCode);
+    const max = opts.max && opts.max > 0 ? opts.max : 100_000;
+    const pageDelayMs = Math.max(0, opts.pageDelayMs ?? 250);
+    const out: IgLikerItem[] = [];
+    const seen = new Set<string>();
+    const seenCursors = new Set<string>();
+    let cursor = '';
+
+    for (let page = 0; page < 60 && out.length < max; page++) {
+      if (opts.shouldCancel?.()) break;
+      const qs = cursor ? `?max_id=${encodeURIComponent(cursor)}` : '';
+      const res = await fetch(`/api/v1/media/${encodeURIComponent(pk)}/likers/${qs}`, {
+        credentials: 'include',
+        headers: this.headers(),
+      });
+      const raw = await res.text();
+      const json = this.parse(raw);
+      if (this.isRateLimitPayload(res.status, json, raw)) {
+        throw new IgRateLimitError(
+          this.message(json, res.status, raw) || 'Instagram temporarily rate-limited the likers list.',
+          res.status,
+          raw
+        );
+      }
+      if (!res.ok || json?.status === 'fail') {
+        throw new IgError(this.message(json, res.status, raw), res.status, raw);
+      }
+      const users: any[] = Array.isArray(json?.users) ? json.users : [];
+      for (const u of users) {
+        const id = String(u?.pk || u?.id || '');
+        if (!/^\d+$/.test(id) || seen.has(id) || !u?.username) continue;
+        seen.add(id);
+        out.push({
+          id,
+          username: String(u.username),
+          fullName: u.full_name ? String(u.full_name) : undefined,
+          picUrl: u.profile_pic_url ? String(u.profile_pic_url) : undefined,
+          isPrivate: Boolean(u.is_private),
+          latestReelMedia: Number(u.latest_reel_media) || undefined,
+        });
+        if (out.length >= max) break;
+      }
+      opts.onPage?.(out.length, page + 1);
+
+      const rawNext = json?.next_max_id;
+      const next = typeof rawNext === 'string' ? rawNext : rawNext ? JSON.stringify(rawNext) : '';
+      if (!next || seenCursors.has(next) || !users.length) break;
+      seenCursors.add(next);
+      cursor = next;
+      if (pageDelayMs > 0 && out.length < max) await sleep(pageDelayMs);
+    }
+    return out;
+  }
+
+  /** Likes a single comment through Instagram's web endpoint. */
+  public static async likeComment(commentId: string): Promise<void> {
+    const id = String(commentId || '').trim();
+    if (!/^\d+$/.test(id)) throw new IgError('Invalid comment ID.');
+    const r = await this.post(`/api/v1/web/comments/like/${encodeURIComponent(id)}/`, {});
+    if (this.isRateLimitPayload(r.status, r.json, r.raw)) {
+      throw new IgRateLimitError(
+        this.message(r.json, r.status, r.raw) || 'Instagram temporarily restricted likes.',
+        r.status,
+        r.raw
+      );
+    }
+    if (r.status >= 200 && r.status < 300 && (!r.json || r.json.status === 'ok' || r.json.status === undefined)) return;
+    throw new IgError(this.message(r.json, r.status, r.raw), r.status, r.raw);
+  }
+
+  /**
    * Detects real Instagram rate-limits / challenges without false-matching normal
    * HTTP 200 payload fields such as `"is_restricted": false` or `"age_restriction"`.
    */
@@ -865,6 +959,7 @@ export class IgWeb {
         text,
         likeCount: Number(c.comment_like_count) || 0,
         createdAt: Number(c.created_at_utc || c.created_at || 0),
+        hasLiked: Boolean(c.has_liked_comment),
         user: {
           id: String(u.pk || u.id || ''),
           username: String(u.username),
@@ -903,6 +998,8 @@ export class IgWeb {
       includeReplies?: boolean;
       onPage?: (count: number, page: number) => void;
       shouldCancel?: () => boolean;
+      /** Stops paging early once the caller has enough (e.g. enough unique commenters) */
+      stopWhen?: (items: IgCommentItem[]) => boolean;
     } = {}
   ): Promise<IgCommentItem[]> {
     const pk = this.resolvePk(idOrCode);
@@ -964,6 +1061,7 @@ export class IgWeb {
       }
 
       opts.onPage?.(out.length, page + 1);
+      if (opts.stopWhen?.(out)) return out;
 
       // Instagram web frequently returns next_min_id + has_more_headload_comments:true
       // while setting has_more_comments:false. Always trust the returned cursor token!
@@ -1018,6 +1116,7 @@ export class IgWeb {
             }
             replyPageIdx++;
             opts.onPage?.(out.length, replyPageIdx);
+            if (opts.stopWhen?.(out)) return out;
             const nextChild = String(json.next_max_child_cursor || json.next_min_child_cursor || '');
             if (!nextChild || seenChildCursors.has(nextChild) || kids.length === 0) break;
             seenChildCursors.add(nextChild);
@@ -1374,6 +1473,8 @@ export class IgWeb {
     opts: {
       shouldCancel?: () => boolean;
       onProgress?: (p: { checked: number; failed: number; total: number; found: number }) => void;
+      /** Pause between 10-user batches (default 350 ms; Turbo uses less) */
+      batchDelayMs?: number;
     } = {}
   ): Promise<{ reels: IgUserStoryReel[]; checked: number; failed: number; total: number; error?: string; aborted: boolean }> {
     const users: Array<{ id: string; username: string }> = [];
@@ -1449,7 +1550,8 @@ export class IgWeb {
       }
       report();
 
-      if (i + B < total && !opts.shouldCancel?.()) await sleep(350);
+      const gap = Math.max(0, opts.batchDelayMs ?? 350);
+      if (i + B < total && gap > 0 && !opts.shouldCancel?.()) await sleep(gap);
     }
 
     console.info(

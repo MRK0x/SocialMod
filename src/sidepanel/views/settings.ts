@@ -1348,6 +1348,23 @@ function sanitizeImportedSettings(raw: unknown): Partial<UserSettings> | null {
         if (typeof r.storyDelaySeconds === 'number' && Number.isFinite(r.storyDelaySeconds)) {
           radar.storyDelaySeconds = Math.max(0, Math.min(60, Math.round(r.storyDelaySeconds * 10) / 10));
         }
+        if (r.storySpeed === 'normal' || r.storySpeed === 'turbo') radar.storySpeed = r.storySpeed;
+        if (r.storySource === 'commenters' || r.storySource === 'likers' || r.storySource === 'both') {
+          radar.storySource = r.storySource;
+        }
+        if (typeof r.storyAudienceLimit === 'number' && Number.isFinite(r.storyAudienceLimit)) {
+          radar.storyAudienceLimit = Math.max(1, Math.min(3000, Math.round(r.storyAudienceLimit)));
+        }
+        if (typeof r.storySlidesPerAccount === 'number' && Number.isFinite(r.storySlidesPerAccount)) {
+          radar.storySlidesPerAccount = Math.max(0, Math.min(100, Math.round(r.storySlidesPerAccount)));
+        }
+        if (r.storySlideOrder === 'oldest' || r.storySlideOrder === 'newest') radar.storySlideOrder = r.storySlideOrder;
+        if (typeof r.commentLikeLimit === 'number' && Number.isFinite(r.commentLikeLimit)) {
+          radar.commentLikeLimit = Math.max(0, Math.round(r.commentLikeLimit));
+        }
+        if (typeof r.commentLikeDelaySeconds === 'number' && Number.isFinite(r.commentLikeDelaySeconds)) {
+          radar.commentLikeDelaySeconds = Math.max(0.5, Math.min(120, Math.round(r.commentLikeDelaySeconds * 10) / 10));
+        }
         out.radar = radar;
       }
     } else if (typeof val === typeof def) {

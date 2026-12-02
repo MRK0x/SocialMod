@@ -1,7 +1,11 @@
 import { localizeError } from '../../core/error-i18n';
 import { SettingsManager } from '../../core/settings';
 import {
+  CommentLikerStatus,
+  formatLikeNote,
   formatStoryNote,
+  JobQueueEntry,
+  STORY_AUDIENCE_MAX,
   StoryViewerStatus,
   ViewedStoryLogEntry,
 } from '../../radar/story-note';
@@ -17,6 +21,7 @@ import {
   uiEmptyState,
   uiIconButton,
   uiProgressBar,
+  uiSegmented,
   uiStatTile,
 } from '../ui/components';
 
@@ -48,6 +53,97 @@ const DEFAULT_STORY_STATUS: StoryViewerStatus = {
   ghostBypassed: false,
 };
 
+const DEFAULT_LIKE_STATUS: CommentLikerStatus = {
+  phase: 'idle',
+  targetLabel: '',
+  commentsFetched: 0,
+  eligible: 0,
+  alreadyLiked: 0,
+  liked: 0,
+  failed: 0,
+  limit: 100,
+  delaySeconds: 3,
+};
+
+function isLikeRunning(phase: CommentLikerStatus['phase']): boolean {
+  return phase === 'fetching' || phase === 'liking' || phase === 'paused';
+}
+
+type RadarPatch = Partial<UserSettings['radar']>;
+
+function saveRadar(patch: RadarPatch): void {
+  const cur = SettingsManager.get().radar;
+  void SettingsManager.set({ radar: { ...cur, ...patch } });
+}
+
+/**
+ * Chip presets + a custom number field. `0` means "All" when `allLabel` is given.
+ * Returns a `sync` to reflect an outside change without stealing focus.
+ */
+function numberChooser(opts: {
+  presets: number[];
+  value: number;
+  min: number;
+  max?: number;
+  allLabel?: string;
+  customPlaceholder: string;
+  format: (n: number) => string;
+  onChange: (n: number) => void;
+}): { root: HTMLElement; sync: (n: number) => void } {
+  const root = document.createElement('div');
+  root.className = 'radar-sub-block';
+  const chips = document.createElement('div');
+  chips.className = 'radar-chip-row';
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.className = 'input-ctrl ltr stories-delay-input';
+  input.dir = 'ltr';
+  input.min = String(opts.min);
+  if (opts.max !== undefined) input.max = String(opts.max);
+  input.step = '1';
+  input.placeholder = opts.customPlaceholder;
+
+  const values = opts.allLabel !== undefined ? [...opts.presets, 0] : opts.presets;
+  const sync = (n: number) => {
+    chips.querySelectorAll<HTMLButtonElement>('.topic-chip').forEach((b) => {
+      b.classList.toggle('selected', Number(b.dataset.n) === n);
+    });
+    if (document.activeElement !== input) input.value = n > 0 && !opts.presets.includes(n) ? String(n) : '';
+  };
+  const commit = (n: number) => {
+    sync(n);
+    opts.onChange(n);
+  };
+
+  for (const n of values) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'topic-chip';
+    chip.dataset.n = String(n);
+    chip.textContent = n === 0 ? opts.allLabel || '' : opts.format(n);
+    chip.addEventListener('click', () => commit(n));
+    chips.appendChild(chip);
+  }
+  input.addEventListener('change', () => {
+    const raw = Math.round(Number(input.value));
+    if (!Number.isFinite(raw) || raw < opts.min) {
+      sync(opts.value);
+      return;
+    }
+    const val = opts.max !== undefined ? Math.min(opts.max, raw) : raw;
+    commit(val);
+    // Show the clamped value even though the field still has focus
+    input.value = opts.presets.includes(val) ? '' : String(val);
+  });
+
+  const row = document.createElement('div');
+  row.className = 'stories-delay-row';
+  row.append(input);
+  root.append(chips, row);
+  sync(opts.value);
+  return { root, sync };
+}
+
 function isStoryRunning(phase: StoryViewerStatus['phase']): boolean {
   return (
     phase === 'fetching_comments' ||
@@ -72,22 +168,48 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
   const progressHost = document.createElement('div');
   progressHost.className = 'radar-slot';
 
+  const queueHost = document.createElement('div');
+  queueHost.className = 'radar-slot';
+
+  const likesCard = document.createElement('div');
+  likesCard.className = 'info-card';
+
+  const likesProgressHost = document.createElement('div');
+  likesProgressHost.className = 'radar-slot';
+
+  const likesQueueHost = document.createElement('div');
+  likesQueueHost.className = 'radar-slot';
+
   const logHost = document.createElement('div');
   logHost.className = 'radar-report-stack';
 
-  container.append(statsRow, controlCard, progressHost, logHost);
+  container.append(
+    statsRow,
+    controlCard,
+    progressHost,
+    queueHost,
+    likesCard,
+    likesProgressHost,
+    likesQueueHost,
+    logHost
+  );
 
   let status: StoryViewerStatus = { ...DEFAULT_STORY_STATUS };
+  let likeStatus: CommentLikerStatus = { ...DEFAULT_LIKE_STATUS };
   let logEntries: ViewedStoryLogEntry[] = [];
   let resolvedTarget: BridgeFocusedMedia | null = null;
   let localError: string | null = null;
+  let likesLocalError: string | null = null;
 
   let delayInputEl: HTMLInputElement | null = null;
-  let targetLineEl: HTMLElement | null = null;
-  let startBtnEl: HTMLButtonElement | null = null;
-  let lastControlRunning = false;
-  let lastControlPaused = false;
+  const targetLineEls: HTMLElement[] = [];
+  let lastControlRunning: boolean | null = null;
   let lastControlLang: Language = getLang();
+  let lastLikesRunning: boolean | null = null;
+  let lastLikesLang: Language = getLang();
+  let settingSyncers: Array<() => void> = [];
+
+  const radar = () => SettingsManager.get().radar;
 
   const refreshTarget = async () => {
     if (bridge.getState() !== 'connected') {
@@ -106,15 +228,55 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     syncTargetDisplay();
   };
 
+  const targetText = () =>
+    resolvedTarget
+      ? `@${resolvedTarget.ownerUsername}${resolvedTarget.shortcode ? ` · ${resolvedTarget.shortcode}` : ''}`
+      : c('storiesNoTarget');
+
   const syncTargetDisplay = () => {
-    if (targetLineEl) {
-      targetLineEl.textContent = resolvedTarget
-        ? `@${resolvedTarget.ownerUsername}${resolvedTarget.shortcode ? ` · ${resolvedTarget.shortcode}` : ''}`
-        : c('storiesNoTarget');
+    for (const el of targetLineEls) {
+      if (el.isConnected) el.textContent = targetText();
     }
-    if (startBtnEl) {
-      startBtnEl.disabled = !resolvedTarget;
-    }
+    container.querySelectorAll<HTMLButtonElement>('[data-needs-target]').forEach((b) => {
+      b.disabled = !resolvedTarget;
+    });
+  };
+
+  const buildTargetBox = (): HTMLElement => {
+    const targetBox = document.createElement('div');
+    targetBox.className = 'radar-sub-block stories-target-box';
+    const targetHead = document.createElement('div');
+    targetHead.className = 'ui-card-head';
+    const tLbl = document.createElement('span');
+    tLbl.className = 'field-label';
+    tLbl.textContent = c('storiesTargetLbl');
+    const refreshBtn = uiIconButton({
+      iconSvg: Icons.refresh,
+      label: c('storiesRefreshTarget'),
+      onClick: () => void refreshTarget(),
+    });
+    targetHead.append(tLbl, refreshBtn);
+    const tLine = document.createElement('div');
+    tLine.className = 'stories-target-line';
+    tLine.dir = 'auto';
+    tLine.textContent = targetText();
+    targetLineEls.push(tLine);
+    targetBox.append(targetHead, tLine);
+    return targetBox;
+  };
+
+  const fieldLabel = (key: CopyKey): HTMLElement => {
+    const l = document.createElement('label');
+    l.className = 'field-label';
+    l.textContent = c(key);
+    return l;
+  };
+
+  const hint = (key: CopyKey): HTMLElement => {
+    const p = document.createElement('p');
+    p.className = 'row-sub';
+    p.textContent = c(key);
+    return p;
   };
 
   const renderStats = () => {
@@ -140,7 +302,7 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
 
   const startStoriesRun = async () => {
     localError = null;
-    const fallbackDelay = SettingsManager.get().radar?.storyDelaySeconds ?? 2;
+    const fallbackDelay = radar()?.storyDelaySeconds ?? 2;
     const rawNum = delayInputEl ? Number(delayInputEl.value) : fallbackDelay;
     const delaySeconds = Number.isFinite(rawNum)
       ? Math.max(0, Math.min(60, Math.round(rawNum * 10) / 10))
@@ -153,33 +315,35 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     }
   };
 
+  const startLikesRun = async () => {
+    likesLocalError = null;
+    try {
+      await bridge.call('likes.start', { limit: radar()?.commentLikeLimit ?? 100 });
+    } catch (err: any) {
+      likesLocalError = err?.message || String(err);
+      renderLikesProgress();
+    }
+  };
+
+  // ───────────── Stories: options + controls ─────────────
+
   const renderControlCard = (force = false) => {
     const lang = getLang();
     const running = isStoryRunning(status.phase);
     const paused = status.phase === 'paused';
-    const currentDelay = Math.max(
-      0,
-      Math.min(60, SettingsManager.get().radar?.storyDelaySeconds ?? 2)
-    );
 
-    if (
-      !force &&
-      controlCard.childElementCount > 0 &&
-      running === lastControlRunning &&
-      paused === lastControlPaused &&
-      lang === lastControlLang
-    ) {
-      if (delayInputEl && document.activeElement !== delayInputEl) {
-        delayInputEl.value = String(currentDelay);
-      }
+    if (!force && lastControlRunning === running && lang === lastControlLang) {
+      for (const sync of settingSyncers) sync();
+      updateRunButtons(running, paused);
       syncTargetDisplay();
       return;
     }
 
     lastControlRunning = running;
-    lastControlPaused = paused;
     lastControlLang = lang;
+    settingSyncers = [];
     controlCard.replaceChildren();
+    const r = radar();
 
     const title = document.createElement('div');
     title.className = 'info-title';
@@ -187,38 +351,95 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     const sub = document.createElement('p');
     sub.className = 'info-sub';
     sub.textContent = c('storiesSub');
-    controlCard.append(title, sub);
+    controlCard.append(title, sub, buildTargetBox());
 
-    // Target Post Box
-    const targetBox = document.createElement('div');
-    targetBox.className = 'radar-sub-block stories-target-box';
-    const targetHead = document.createElement('div');
-    targetHead.className = 'ui-card-head';
-    const tLbl = document.createElement('span');
-    tLbl.className = 'field-label';
-    tLbl.textContent = c('storiesTargetLbl');
-    const refreshBtn = uiIconButton({
-      iconSvg: Icons.refresh,
-      label: c('storiesRefreshTarget'),
-      onClick: () => void refreshTarget(),
+    // Source: commenters / likers / both
+    const srcBlock = document.createElement('div');
+    srcBlock.className = 'radar-sub-block';
+    srcBlock.append(
+      fieldLabel('storiesSourceLbl'),
+      uiSegmented({
+        options: [
+          { value: 'commenters', label: c('storiesSourceCommenters') },
+          { value: 'likers', label: c('storiesSourceLikers') },
+          { value: 'both', label: c('storiesSourceBoth') },
+        ],
+        value: r?.storySource ?? 'commenters',
+        onChange: (v) => saveRadar({ storySource: v }),
+      })
+    );
+    controlCard.appendChild(srcBlock);
+
+    // How many accounts to check (presets 100–1000, custom up to 3000)
+    const limitChooser = numberChooser({
+      presets: [100, 200, 300, 500, 1000],
+      value: r?.storyAudienceLimit ?? 1000,
+      min: 1,
+      max: STORY_AUDIENCE_MAX,
+      customPlaceholder: c('storiesCustomPh'),
+      format: (n) => formatNum(n, lang),
+      onChange: (n) => saveRadar({ storyAudienceLimit: n }),
     });
-    targetHead.append(tLbl, refreshBtn);
+    limitChooser.root.prepend(fieldLabel('storiesLimitLbl'));
+    limitChooser.root.appendChild(hint('storiesLimitHint'));
+    settingSyncers.push(() => limitChooser.sync(radar()?.storyAudienceLimit ?? 1000));
+    controlCard.appendChild(limitChooser.root);
 
-    const tLine = document.createElement('div');
-    tLine.className = 'stories-target-line';
-    tLine.dir = 'auto';
-    targetLineEl = tLine;
-    targetBox.append(targetHead, tLine);
-    controlCard.appendChild(targetBox);
+    // Stories per account: 1 / 2 / 3 / 5 / All / custom
+    const perChooser = numberChooser({
+      presets: [1, 2, 3, 5],
+      value: r?.storySlidesPerAccount ?? 0,
+      min: 1,
+      max: 100,
+      allLabel: c('storiesPerAccountAll'),
+      customPlaceholder: c('storiesCustomPh'),
+      format: (n) => formatNum(n, lang),
+      onChange: (n) => saveRadar({ storySlidesPerAccount: n }),
+    });
+    perChooser.root.prepend(fieldLabel('storiesPerAccountLbl'));
+    perChooser.root.appendChild(
+      uiSegmented({
+        options: [
+          { value: 'oldest', label: c('storiesOrderOldest') },
+          { value: 'newest', label: c('storiesOrderNewest') },
+        ],
+        value: r?.storySlideOrder ?? 'oldest',
+        onChange: (v) => saveRadar({ storySlideOrder: v }),
+      })
+    );
+    settingSyncers.push(() => perChooser.sync(radar()?.storySlidesPerAccount ?? 0));
+    controlCard.appendChild(perChooser.root);
 
-    // Delay input (0–60s step 0.5) + presets (0.5, 1, 2, 3, 5, 10)
+    // Speed: normal / turbo
+    const speedBlock = document.createElement('div');
+    speedBlock.className = 'radar-sub-block';
+    const turboHint = hint('storiesTurboHint');
     const delayBlock = document.createElement('div');
     delayBlock.className = 'radar-sub-block';
-    const dLbl = document.createElement('label');
-    dLbl.className = 'field-label';
-    dLbl.textContent = c('storiesDelayLbl');
-    delayBlock.appendChild(dLbl);
+    const applySpeedUi = (speed: 'normal' | 'turbo') => {
+      turboHint.hidden = speed !== 'turbo';
+      delayBlock.hidden = speed === 'turbo';
+    };
+    speedBlock.append(
+      fieldLabel('storiesSpeedLbl'),
+      uiSegmented({
+        options: [
+          { value: 'normal', label: c('storiesSpeedNormal') },
+          { value: 'turbo', label: c('storiesSpeedTurbo') },
+        ],
+        value: r?.storySpeed ?? 'normal',
+        onChange: (v) => {
+          saveRadar({ storySpeed: v });
+          applySpeedUi(v);
+        },
+      }),
+      turboHint
+    );
+    controlCard.appendChild(speedBlock);
 
+    // Delay (normal speed): 0–60 s, presets 0.5, 1, 2, 3, 5, 10
+    const currentDelay = Math.max(0, Math.min(60, r?.storyDelaySeconds ?? 2));
+    delayBlock.appendChild(fieldLabel('storiesDelayLbl'));
     const delayRow = document.createElement('div');
     delayRow.className = 'stories-delay-row';
     const dInput = document.createElement('input');
@@ -230,7 +451,6 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     dInput.dir = 'ltr';
     dInput.value = String(currentDelay);
     delayInputEl = dInput;
-
     const unitEl = document.createElement('span');
     unitEl.className = 'row-sub';
     unitEl.textContent = c('storiesDelayUnit');
@@ -238,24 +458,19 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
 
     const presetRow = document.createElement('div');
     presetRow.className = 'radar-chip-row';
-    const presets = [0.5, 1, 2, 3, 5, 10];
-
     const saveDelay = (val: number) => {
       const clamped = Math.max(0, Math.min(60, Math.round(val * 10) / 10));
       dInput.value = String(clamped);
       presetRow.querySelectorAll<HTMLButtonElement>('.topic-chip').forEach((btn) => {
         btn.classList.toggle('selected', Number(btn.dataset.sec) === clamped);
       });
-      const cur = SettingsManager.get().radar;
-      void SettingsManager.set({ radar: { ...cur, storyDelaySeconds: clamped } });
+      saveRadar({ storyDelaySeconds: clamped });
     };
-
     dInput.addEventListener('change', () => {
       const n = Number(dInput.value);
       saveDelay(Number.isFinite(n) ? n : 2);
     });
-
-    for (const sec of presets) {
+    for (const sec of [0.5, 1, 2, 3, 5, 10]) {
       const pill = document.createElement('button');
       pill.type = 'button';
       pill.dataset.sec = String(sec);
@@ -264,45 +479,69 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
       pill.addEventListener('click', () => saveDelay(sec));
       presetRow.appendChild(pill);
     }
-
     delayBlock.append(delayRow, presetRow);
+    settingSyncers.push(() => {
+      if (document.activeElement !== dInput) {
+        dInput.value = String(Math.max(0, Math.min(60, radar()?.storyDelaySeconds ?? 2)));
+      }
+      applySpeedUi(radar()?.storySpeed ?? 'normal');
+    });
     controlCard.appendChild(delayBlock);
+    applySpeedUi(r?.storySpeed ?? 'normal');
 
-    // Controls: Start / Pause / Resume / Stop
+    // Start (or add to queue) + run controls
     const ctrlRow = document.createElement('div');
     ctrlRow.className = 'btn-row';
-    if (!running) {
-      const startBtn = uiButton({
-        label: c('storiesStart'),
-        iconSvg: Icons.eye,
-        variant: 'primary',
-        size: 'md',
-        onClick: () => void startStoriesRun(),
-      });
-      startBtnEl = startBtn;
-      ctrlRow.appendChild(startBtn);
-    } else {
-      startBtnEl = null;
-      const pauseResumeBtn = uiButton({
-        label: paused ? c('storiesResume') : c('storiesPause'),
-        variant: 'primary',
-        size: 'sm',
-        onClick: () => {
-          void bridge.call(paused ? 'stories.resume' : 'stories.pause').catch(() => {});
-        },
-      });
-      const stopBtn = uiButton({
-        label: c('storiesStop'),
-        variant: 'danger',
-        size: 'sm',
-        onClick: () => {
-          void bridge.call('stories.stop').catch(() => {});
-        },
-      });
-      ctrlRow.append(pauseResumeBtn, stopBtn);
-    }
+    ctrlRow.dataset.role = 'story-controls';
     controlCard.appendChild(ctrlRow);
+    updateRunButtons(running, paused, true);
     syncTargetDisplay();
+  };
+
+  let lastBtnState = '';
+  const updateRunButtons = (running: boolean, paused: boolean, force = false) => {
+    const row = controlCard.querySelector<HTMLElement>('[data-role="story-controls"]');
+    if (!row) return;
+    const key = `${running}|${paused}|${getLang()}|${status.queue?.length ?? 0}`;
+    if (!force && key === lastBtnState) return;
+    lastBtnState = key;
+    row.replaceChildren();
+    const startBtn = uiButton({
+      label: running ? c('storiesAddQueue') : c('storiesStart'),
+      iconSvg: Icons.eye,
+      variant: running ? 'secondary' : 'primary',
+      size: running ? 'sm' : 'md',
+      onClick: () => void startStoriesRun(),
+    });
+    startBtn.dataset.needsTarget = '1';
+    startBtn.disabled = !resolvedTarget;
+    row.appendChild(startBtn);
+    if (running) {
+      row.append(
+        uiButton({
+          label: paused ? c('storiesResume') : c('storiesPause'),
+          variant: 'primary',
+          size: 'sm',
+          onClick: () => void bridge.call(paused ? 'stories.resume' : 'stories.pause').catch(() => {}),
+        }),
+        uiButton({
+          label: c('storiesStop'),
+          variant: 'danger',
+          size: 'sm',
+          onClick: () => void bridge.call('stories.stop').catch(() => {}),
+        })
+      );
+      if ((status.queue?.length ?? 0) > 0) {
+        row.appendChild(
+          uiButton({
+            label: c('storiesStopAll'),
+            variant: 'ghost',
+            size: 'sm',
+            onClick: () => void bridge.call('stories.stopAll').catch(() => {}),
+          })
+        );
+      }
+    }
   };
 
   const renderProgress = () => {
@@ -325,11 +564,26 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     card.className = 'info-card';
 
     if (status.targetLabel) {
+      const head = document.createElement('div');
+      head.className = 'ui-card-head';
       const tLbl = document.createElement('div');
       tLbl.className = 'field-label';
       tLbl.dir = 'auto';
       tLbl.textContent = status.targetLabel;
-      card.appendChild(tLbl);
+      head.appendChild(tLbl);
+      if (isStoryRunning(status.phase) && status.speed) {
+        head.appendChild(
+          uiBadge(
+            status.downshifted
+              ? c('storiesDownshifted')
+              : status.speed === 'turbo'
+                ? c('storiesSpeedTurbo')
+                : c('storiesSpeedNormal'),
+            status.speed === 'turbo' && !status.downshifted ? 'accent' : 'neutral'
+          )
+        );
+      }
+      card.appendChild(head);
     }
 
     if (status.errorNote) {
@@ -341,6 +595,9 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
           tone: status.phase === 'paused' ? 'warning' : 'info',
         })
       );
+    }
+    if (status.queuedNote && isStoryRunning(status.phase)) {
+      card.appendChild(uiBanner({ text: formatStoryNote(status.queuedNote, lang), tone: 'info' }));
     }
 
     if (status.currentUser) {
@@ -388,6 +645,282 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     }
 
     progressHost.appendChild(card);
+  };
+
+  /** Waiting jobs, shared by stories and likes. */
+  const renderQueue = (
+    host: HTMLElement,
+    items: JobQueueEntry[] | undefined,
+    held: boolean | undefined,
+    ns: 'stories' | 'likes'
+  ) => {
+    host.replaceChildren();
+    const list = items || [];
+    if (!list.length) {
+      host.hidden = true;
+      return;
+    }
+    host.hidden = false;
+    const lang = getLang();
+    const card = document.createElement('div');
+    card.className = 'info-card';
+
+    const head = document.createElement('div');
+    head.className = 'ui-section-header';
+    const hTitle = document.createElement('span');
+    hTitle.className = 'field-label';
+    hTitle.textContent = `${c('queueTitle')} (${formatNum(list.length, lang)})`;
+    head.append(
+      hTitle,
+      uiButton({
+        label: c('queueClear'),
+        variant: 'ghost',
+        size: 'sm',
+        onClick: () => void bridge.call(ns === 'stories' ? 'stories.queueClear' : 'likes.queueClear').catch(() => {}),
+      })
+    );
+    card.appendChild(head);
+
+    if (held) {
+      card.appendChild(uiBanner({ text: c('queueHeldNote'), tone: 'warning' }));
+      const row = document.createElement('div');
+      row.className = 'btn-row';
+      row.appendChild(
+        uiButton({
+          label: c('queueResume'),
+          variant: 'primary',
+          size: 'sm',
+          onClick: () => void bridge.call(ns === 'stories' ? 'stories.queueResume' : 'likes.queueResume').catch(() => {}),
+        })
+      );
+      card.appendChild(row);
+    }
+
+    const stack = document.createElement('div');
+    stack.className = 'radar-list-stack';
+    list.forEach((item, idx) => {
+      const row = document.createElement('div');
+      row.className = 'row';
+      const left = document.createElement('div');
+      left.className = 'row-text';
+      const name = document.createElement('span');
+      name.className = 'row-title';
+      name.dir = 'auto';
+      name.textContent = `${formatNum(idx + 1, lang)}. ${item.label}`;
+      const when = document.createElement('span');
+      when.className = 'row-sub';
+      when.textContent = formatClockTime(item.addedAt, lang);
+      left.append(name, when);
+      row.append(
+        left,
+        uiIconButton({
+          iconSvg: Icons.close,
+          label: c('queueRemove'),
+          onClick: () =>
+            void bridge.call(ns === 'stories' ? 'stories.queueRemove' : 'likes.queueRemove', item.id).catch(() => {}),
+        })
+      );
+      stack.appendChild(row);
+    });
+    card.appendChild(stack);
+    host.appendChild(card);
+  };
+
+  // ───────────── Comment likes ─────────────
+
+  const renderLikesCard = (force = false) => {
+    const lang = getLang();
+    const running = isLikeRunning(likeStatus.phase);
+    const paused = likeStatus.phase === 'paused';
+    const key = running;
+    if (!force && lastLikesRunning === key && lang === lastLikesLang) {
+      updateLikeButtons(running, paused);
+      return;
+    }
+    lastLikesRunning = key;
+    lastLikesLang = lang;
+    likesCard.replaceChildren();
+    const r = radar();
+
+    const title = document.createElement('div');
+    title.className = 'info-title';
+    title.textContent = c('likesTitle');
+    const sub = document.createElement('p');
+    sub.className = 'info-sub';
+    sub.textContent = c('likesSub');
+    likesCard.append(title, sub, buildTargetBox());
+
+    const limitChooser = numberChooser({
+      presets: [50, 100, 200, 500],
+      value: r?.commentLikeLimit ?? 100,
+      min: 1,
+      allLabel: c('likesAll'),
+      customPlaceholder: c('storiesCustomPh'),
+      format: (n) => formatNum(n, lang),
+      onChange: (n) => saveRadar({ commentLikeLimit: n }),
+    });
+    limitChooser.root.prepend(fieldLabel('likesLimitLbl'));
+    likesCard.appendChild(limitChooser.root);
+
+    const delayChooser = document.createElement('div');
+    delayChooser.className = 'radar-sub-block';
+    delayChooser.appendChild(fieldLabel('likesDelayLbl'));
+    const chips = document.createElement('div');
+    chips.className = 'radar-chip-row';
+    const current = r?.commentLikeDelaySeconds ?? 3;
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.className = 'input-ctrl ltr stories-delay-input';
+    input.dir = 'ltr';
+    input.min = '0.5';
+    input.max = '120';
+    input.step = '0.5';
+    input.value = String(current);
+    const saveLikeDelay = (v: number) => {
+      const clamped = Math.max(0.5, Math.min(120, Math.round(v * 10) / 10));
+      input.value = String(clamped);
+      chips.querySelectorAll<HTMLButtonElement>('.topic-chip').forEach((b) => {
+        b.classList.toggle('selected', Number(b.dataset.sec) === clamped);
+      });
+      saveRadar({ commentLikeDelaySeconds: clamped });
+    };
+    input.addEventListener('change', () => {
+      const n = Number(input.value);
+      saveLikeDelay(Number.isFinite(n) ? n : 3);
+    });
+    for (const sec of [1, 2, 3, 5, 10]) {
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.dataset.sec = String(sec);
+      pill.className = `topic-chip${current === sec ? ' selected' : ''}`;
+      pill.textContent = `${formatNum(sec, lang)}${c('unitSecShort')}`;
+      pill.addEventListener('click', () => saveLikeDelay(sec));
+      chips.appendChild(pill);
+    }
+    const row = document.createElement('div');
+    row.className = 'stories-delay-row';
+    const unit = document.createElement('span');
+    unit.className = 'row-sub';
+    unit.textContent = c('storiesDelayUnit');
+    row.append(input, unit);
+    delayChooser.append(row, chips, hint('likesSafetyHint'));
+    likesCard.appendChild(delayChooser);
+
+    const ctrlRow = document.createElement('div');
+    ctrlRow.className = 'btn-row';
+    ctrlRow.dataset.role = 'like-controls';
+    likesCard.appendChild(ctrlRow);
+    updateLikeButtons(running, paused, true);
+    syncTargetDisplay();
+  };
+
+  let lastLikeBtnState = '';
+  const updateLikeButtons = (running: boolean, paused: boolean, force = false) => {
+    const row = likesCard.querySelector<HTMLElement>('[data-role="like-controls"]');
+    if (!row) return;
+    const key = `${running}|${paused}|${getLang()}|${likeStatus.queue?.length ?? 0}`;
+    if (!force && key === lastLikeBtnState) return;
+    lastLikeBtnState = key;
+    row.replaceChildren();
+    const startBtn = uiButton({
+      label: running ? c('storiesAddQueue') : c('likesStart'),
+      iconSvg: Icons.heart,
+      variant: running ? 'secondary' : 'primary',
+      size: running ? 'sm' : 'md',
+      onClick: () => void startLikesRun(),
+    });
+    startBtn.dataset.needsTarget = '1';
+    startBtn.disabled = !resolvedTarget;
+    row.appendChild(startBtn);
+    if (running) {
+      row.append(
+        uiButton({
+          label: paused ? c('storiesResume') : c('storiesPause'),
+          variant: 'primary',
+          size: 'sm',
+          onClick: () => void bridge.call(paused ? 'likes.resume' : 'likes.pause').catch(() => {}),
+        }),
+        uiButton({
+          label: c('storiesStop'),
+          variant: 'danger',
+          size: 'sm',
+          onClick: () => void bridge.call('likes.stop').catch(() => {}),
+        })
+      );
+      if ((likeStatus.queue?.length ?? 0) > 0) {
+        row.appendChild(
+          uiButton({
+            label: c('storiesStopAll'),
+            variant: 'ghost',
+            size: 'sm',
+            onClick: () => void bridge.call('likes.stopAll').catch(() => {}),
+          })
+        );
+      }
+    }
+  };
+
+  const renderLikesProgress = () => {
+    likesProgressHost.replaceChildren();
+    const lang = getLang();
+    if (likesLocalError) {
+      likesProgressHost.hidden = false;
+      likesProgressHost.appendChild(uiBanner({ text: localizeError(likesLocalError, lang), tone: 'error' }));
+      return;
+    }
+    if (likeStatus.phase === 'idle') {
+      likesProgressHost.hidden = true;
+      return;
+    }
+    likesProgressHost.hidden = false;
+    const card = document.createElement('div');
+    card.className = 'info-card';
+    if (likeStatus.targetLabel) {
+      const tLbl = document.createElement('div');
+      tLbl.className = 'field-label';
+      tLbl.dir = 'auto';
+      tLbl.textContent = likeStatus.targetLabel;
+      card.appendChild(tLbl);
+    }
+    if (likeStatus.errorNote) {
+      card.appendChild(uiBanner({ text: formatLikeNote(likeStatus.errorNote, lang), tone: 'error' }));
+    } else if (likeStatus.note) {
+      card.appendChild(
+        uiBanner({
+          text: formatLikeNote(likeStatus.note, lang),
+          tone: likeStatus.phase === 'paused' ? 'warning' : 'info',
+        })
+      );
+    }
+    if (likeStatus.queuedNote && isLikeRunning(likeStatus.phase)) {
+      card.appendChild(uiBanner({ text: formatLikeNote(likeStatus.queuedNote, lang), tone: 'info' }));
+    }
+    if (likeStatus.currentUser) {
+      const cur = document.createElement('b');
+      cur.className = 'row-title';
+      cur.textContent = `@${likeStatus.currentUser}`;
+      card.appendChild(cur);
+    }
+    if (likeStatus.eligible > 0) {
+      card.appendChild(uiProgressBar(Math.min(1, (likeStatus.liked + likeStatus.failed) / likeStatus.eligible)).root);
+    }
+    const chips = document.createElement('div');
+    chips.className = 'radar-chip-row';
+    chips.append(
+      uiBadge(
+        `${formatNum(likeStatus.liked, lang)}/${formatNum(likeStatus.eligible, lang)} ${c('likesLiked')}`,
+        'accent'
+      ),
+      uiBadge(`${formatNum(likeStatus.commentsFetched, lang)} ${c('likesFetched')}`, 'neutral')
+    );
+    if (likeStatus.alreadyLiked > 0) {
+      chips.appendChild(uiBadge(`${formatNum(likeStatus.alreadyLiked, lang)} ${c('likesAlready')}`, 'neutral'));
+    }
+    if (likeStatus.failed > 0) {
+      chips.appendChild(uiBadge(`${formatNum(likeStatus.failed, lang)} ${c('storiesFailed')}`, 'warning'));
+    }
+    card.appendChild(chips);
+    likesProgressHost.appendChild(card);
   };
 
   const renderLog = () => {
@@ -457,11 +990,29 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     logHost.appendChild(list);
   };
 
+  const renderTargets = () => {
+    // Target boxes are rebuilt with their cards; drop references to detached ones
+    for (let i = targetLineEls.length - 1; i >= 0; i--) {
+      if (!targetLineEls[i].isConnected) targetLineEls.splice(i, 1);
+    }
+  };
+
   bridge.onEvent('stories.status', (next) => {
     status = next;
     localError = null;
     renderControlCard(false);
+    renderTargets();
     renderProgress();
+    renderQueue(queueHost, status.queue, status.queueHeld, 'stories');
+  });
+
+  bridge.onEvent('likes.status', (next) => {
+    likeStatus = next;
+    likesLocalError = null;
+    renderLikesCard(false);
+    renderTargets();
+    renderLikesProgress();
+    renderQueue(likesQueueHost, likeStatus.queue, likeStatus.queueHeld, 'likes');
   });
 
   bridge.onEvent('stories.log', (entries) => {
@@ -496,17 +1047,23 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     }
   });
 
-  renderStats();
-  renderControlCard(true);
-  renderProgress();
-  renderLog();
+  const renderAll = () => {
+    targetLineEls.length = 0;
+    renderStats();
+    renderControlCard(true);
+    renderProgress();
+    renderQueue(queueHost, status.queue, status.queueHeld, 'stories');
+    renderLikesCard(true);
+    renderLikesProgress();
+    renderQueue(likesQueueHost, likeStatus.queue, likeStatus.queueHeld, 'likes');
+    renderLog();
+  };
+
+  renderAll();
 
   return {
     applyLocale() {
-      renderStats();
-      renderControlCard(true);
-      renderProgress();
-      renderLog();
+      renderAll();
     },
     syncFromSettings() {
       renderControlCard(false);

@@ -1,4 +1,4 @@
-import type { StoryViewerStatus, ViewedStoryLogEntry } from '../radar/story-note';
+import type { CommentLikerStatus, StoryViewerStatus, ViewedStoryLogEntry } from '../radar/story-note';
 import type { RadarReport } from '../radar/types';
 import type {
   AiAction,
@@ -96,6 +96,7 @@ export interface BridgeEventMap {
   'radar.status': BridgeRadarStatus;
   'stories.status': StoryViewerStatus;
   'stories.log': ViewedStoryLogEntry[];
+  'likes.status': CommentLikerStatus;
   diagnostics: BridgeDiagnosticsPayload;
   'ai.run': BridgeAiRunStatus;
   'profileTools.status': BridgeProfileToolsStatus;
@@ -119,6 +120,18 @@ export type BridgeMethod =
   | 'stories.resume'
   | 'stories.stop'
   | 'stories.clearLog'
+  | 'stories.stopAll'
+  | 'stories.queueRemove'
+  | 'stories.queueClear'
+  | 'stories.queueResume'
+  | 'likes.start'
+  | 'likes.pause'
+  | 'likes.resume'
+  | 'likes.stop'
+  | 'likes.stopAll'
+  | 'likes.queueRemove'
+  | 'likes.queueClear'
+  | 'likes.queueResume'
   | 'studio.open'
   | 'composer.open'
   | 'profile.copy'
