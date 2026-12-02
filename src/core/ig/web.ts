@@ -243,7 +243,13 @@ export class IgWeb {
   }
 
   public static message(json: any, status: number, raw: string): string {
-    const m = json?.message || json?.feedback_message || json?.error?.message || json?.errorSummary || json?.error_type;
+    const m =
+      json?.message ||
+      json?.feedback_message ||
+      json?.error?.message ||
+      json?.errors?.[0]?.message ||
+      json?.errorSummary ||
+      json?.error_type;
     if (m) return String(m);
     return `HTTP ${status}${raw ? `: ${raw.replace(/\s+/g, ' ').slice(0, 160)}` : ''}`;
   }

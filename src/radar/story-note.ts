@@ -92,6 +92,7 @@ export type StoryNote =
   | { code: 'viewing'; slides: number; accounts: number }
   | { code: 'completed'; slides: number; accounts: number }
   | { code: 'completedLiked'; slides: number; accounts: number; liked: number }
+  | { code: 'likesPaused' }
   | { code: 'verifying'; done: number; total: number }
   | { code: 'calibrating'; method: StorySeenMethod }
   | { code: 'calibrated'; method: StorySeenMethod }
@@ -123,6 +124,8 @@ export interface StoryViewerStatus {
   likersFetched?: number;
   /** Story likes sent in this run */
   storiesLiked?: number;
+  /** Instagram limited likes: viewing went on without them */
+  likesPaused?: boolean;
   /** Accounts whose view Instagram confirmed / did not record / could not be checked */
   verifyConfirmed?: number;
   verifyUnconfirmed?: number;
@@ -171,12 +174,11 @@ export function formatStoryNote(note: StoryNote | undefined, lang: Language): st
       return ar
         ? 'إنستقرام أبطأ الطلبات — تم التحويل تلقائياً للسرعة العادية لإكمال المهمة بأمان.'
         : 'Instagram slowed requests down — switched to normal speed automatically to finish safely.';
-    case 'rateLimited': {
-      const reason = localizeError(note.reason, lang);
+    case 'rateLimited':
+      // The raw server text adds nothing for the user; the cause is always "too many actions"
       return ar
-        ? `أوقف إنستقرام هذا الإجراء مؤقتاً${reason ? ` (${reason})` : ''}. انتظر قليلاً ثم استأنف الطابور.`
-        : `Instagram paused this action for now${reason ? ` (${reason})` : ''}. Wait a while, then resume the queue.`;
-    }
+        ? 'أوقف إنستقرام الإجراءات مؤقتاً لأن الحساب نفّذ طلبات كثيرة في وقت قصير. أرِح الحساب ساعة أو أكثر، ثم استأنف الطابور بالسرعة العادية.'
+        : 'Instagram paused actions for now because the account sent many requests in a short time. Rest the account for an hour or more, then resume the queue at normal speed.';
     case 'fetchingComments':
       return ar ? 'جاري سحب كل المعلّقين على المنشور…' : 'Fetching all post commenters…';
     case 'fetchingCommentsProgress':
@@ -241,6 +243,10 @@ export function formatStoryNote(note: StoryNote | undefined, lang: Language): st
       return ar
         ? `اكتمل: شوهد ${note.slides} ستوري لـ ${note.accounts} حساب · ${note.liked} لايك ✓`
         : `Completed: viewed ${note.slides} stories across ${note.accounts} accounts · ${note.liked} likes ✓`;
+    case 'likesPaused':
+      return ar
+        ? 'أوقف إنستقرام اللايكات مؤقتاً على حسابك — أُوقفت اللايكات لبقية المهمة وتستمر المشاهدة.'
+        : 'Instagram limited likes on your account for now — likes are off for the rest of this job; viewing continues.';
     case 'verifying':
       return ar
         ? `جاري التأكد من إنستقرام أن المشاهدات سُجّلت… (${note.done} / ${note.total} حساب)`

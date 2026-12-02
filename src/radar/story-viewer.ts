@@ -64,6 +64,9 @@ const METHOD_KEY = 'socialmodStorySeenMethod';
 const CALIBRATION_ACCOUNTS = 3;
 /** Late re-read when Instagram took a view but its seen record had not moved yet */
 const LATE_RECHECK_MS = 20_000;
+/** Story likes: minimum gap plus random jitter, independent of Normal/Turbo */
+const LIKE_MIN_GAP_MS = 4000;
+const LIKE_JITTER_MS = 3000;
 
 type SeenMethod = StorySeenMethod;
 
@@ -581,6 +584,7 @@ export class CommenterStoryViewer {
       verifyUnconfirmed: undefined,
       verifyUnknown: undefined,
       storiesLiked: 0,
+      likesPaused: false,
       seenMethod: undefined,
       calibration: undefined,
       diagnosticReport: undefined,
@@ -779,7 +783,8 @@ export class CommenterStoryViewer {
       slidesViewed,
       seenMethod: cal.method,
       calibration: cal.outcome === 'stopped' ? undefined : cal.outcome,
-      diagnosticReport: cal.outcome === 'confirmed' ? undefined : JSON.stringify(cal.report, null, 1),
+      diagnosticReport:
+        cal.outcome === 'confirmed' || !Object.keys(cal.report).length ? undefined : JSON.stringify(cal.report, null, 1),
     });
     if (cal.rateLimitReason !== undefined) return { slidesViewed, accountsDone, rateLimitReason: cal.rateLimitReason };
     if (cal.outcome === 'stopped') return { slidesViewed, accountsDone };
@@ -791,6 +796,40 @@ export class CommenterStoryViewer {
     const jobMethod: 'auto' | SeenMethod = cal.outcome === 'confirmed' && cal.method ? cal.method : 'graphql';
     const likeMode = target.likeMode ?? 'off';
     let likedTotal = 0;
+    // Likes are limited far more strictly than views: they run one at a time with their own
+    // human-paced gap whatever the speed, and an Instagram limit on likes only switches likes
+    // off for the rest of the job while viewing continues.
+    let likesPaused = false;
+    let likeChain: Promise<void> = Promise.resolve();
+    let lastLikeAt = 0;
+    const likeGapMs = () => LIKE_MIN_GAP_MS + Math.floor(Math.random() * LIKE_JITTER_MS);
+    const sendLike = (pk: string): Promise<boolean> => {
+      const run = likeChain.then(async () => {
+        if (likesPaused || isStopped()) return false;
+        const wait = lastLikeAt + likeGapMs() - Date.now();
+        if (wait > 0 && !(await this.waitDelay(wait, token))) return false;
+        if (likesPaused) return false;
+        try {
+          await IgWeb.likeStory(pk);
+          return true;
+        } catch (err: any) {
+          if (isRateLimit(err)) {
+            likesPaused = true;
+            this.updateStatus({ likesPaused: true, note: { code: 'likesPaused' } });
+          } else {
+            Diagnostics.error('StoryViewerLike', err);
+          }
+          return false;
+        } finally {
+          lastLikeAt = Date.now();
+        }
+      });
+      likeChain = run.then(
+        () => undefined,
+        () => undefined
+      );
+      return run;
+    };
 
     const tasks: SlideTask[] = [];
     for (const acc of accounts) {
@@ -863,12 +902,17 @@ export class CommenterStoryViewer {
           this.updateStatus({ slidesViewed });
           this.schedulePersist();
 
-          if (likeMode === 'all' || (likeMode === 'one' && !acc.likeClaimed)) {
+          if (!likesPaused && (likeMode === 'all' || (likeMode === 'one' && !acc.likeClaimed))) {
             acc.likeClaimed = true;
-            await IgWeb.likeStory(slide.pk);
-            acc.liked++;
-            likedTotal++;
-            this.updateStatus({ storiesLiked: likedTotal });
+            // Not awaited: views keep their own pace while likes trickle out on theirs
+            void sendLike(slide.pk).then((ok) => {
+              if (!ok) return;
+              acc.liked++;
+              likedTotal++;
+              if (acc.logEntry) acc.logEntry.liked = acc.liked;
+              this.updateStatus({ storiesLiked: likedTotal });
+              this.schedulePersist();
+            });
           }
         } catch (err: any) {
           if (isRateLimit(err)) {
@@ -907,6 +951,11 @@ export class CommenterStoryViewer {
     // Slides re-queued by a Turbo worker that already exited are finished here at normal speed
     while (next < tasks.length && !halted && !isStopped()) {
       await worker(0);
+    }
+    // Let queued likes finish (each one still respects the like gap)
+    if (likeMode !== 'off') {
+      this.updateStatus({ currentUser: undefined });
+      await likeChain;
     }
 
     // Accounts whose only slide went to the test still get their log line

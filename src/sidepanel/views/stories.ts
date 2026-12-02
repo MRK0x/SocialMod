@@ -665,6 +665,9 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     if (status.storiesLiked) {
       chips.appendChild(uiBadge(`${formatNum(status.storiesLiked, lang)} ${c('storiesLikedChip')}`, 'success'));
     }
+    if (status.likesPaused) {
+      chips.appendChild(uiBadge(c('storiesLikesPausedChip'), 'warning'));
+    }
     if (status.commentersFailed > 0) {
       chips.appendChild(
         uiBadge(`${formatNum(status.commentersFailed, lang)} ${c('storiesFailed')}`, 'warning')
