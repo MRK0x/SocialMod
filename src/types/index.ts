@@ -216,6 +216,8 @@ export interface RadarSettings {
   storySlidesPerAccount: number;
   /** Which slides come first when only some are watched */
   storySlideOrder: 'oldest' | 'newest';
+  /** Story likes while watching: none, the first story of each account, or every story */
+  storyLikeMode: 'off' | 'one' | 'all';
   /** Commenters whose comment gets a like per run (0 = every commenter) */
   commentLikeLimit: number;
   /** Delay in seconds between comment likes (0.5..120) */
@@ -337,6 +339,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
     storyAudienceLimit: 1000,
     storySlidesPerAccount: 0,
     storySlideOrder: 'oldest',
+    storyLikeMode: 'one',
     commentLikeLimit: 100,
     commentLikeDelaySeconds: 3,
   },

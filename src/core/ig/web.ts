@@ -163,7 +163,7 @@ export interface PostOptions {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class IgWeb {
-  private static dtsg: { token: string; at: number } | null = null;
+  private static dtsg: { token: string; at: number; lsd?: string; actor?: string } | null = null;
   private static readonly DTSG_TTL = 30 * 60 * 1000;
 
   // ───────────────────────── tokens ─────────────────────────
@@ -191,8 +191,18 @@ export class IgWeb {
       html.match(/"dtsg":\{"token":"([^"]+)"/)?.[1] ||
       html.match(/name="fb_dtsg" value="([^"]+)"/)?.[1];
     if (!token) throw new IgError('Could not read the Instagram session token (fb_dtsg). Reload Instagram and try again.');
-    this.dtsg = { token, at: Date.now() };
+    // The same page config carries the LSD token and the actor id (`av`) the web app sends
+    // with every GraphQL call; without `av` Instagram accepts story mutations but drops them.
+    const lsd = html.match(/"LSD",\[\],\{"token":"([^"]+)"/)?.[1];
+    const actor = html.match(/"actorID":"(\d+)"/)?.[1] || html.match(/"NON_FACEBOOK_USER_ID":"(\d+)"/)?.[1];
+    this.dtsg = { token, at: Date.now(), lsd, actor };
     return token;
+  }
+
+  /** Actor id (`av`) of the signed-in account, as the web app sends it. */
+  public static async actorId(): Promise<string> {
+    await this.fbDtsg();
+    return this.dtsg?.actor || '';
   }
 
   public static jazoest(dtsg: string): string {
@@ -250,15 +260,30 @@ export class IgWeb {
   /** Form POST with fb_dtsg + jazoest, the way the web app posts. */
   public static async post(path: string, fields: Record<string, string>, opts: { dtsg?: boolean } = {}): Promise<{ status: number; json: any; raw: string }> {
     const body = new URLSearchParams(fields);
+    const extra: Record<string, string> = { 'Content-Type': 'application/x-www-form-urlencoded' };
     if (opts.dtsg !== false) {
       const dtsg = await this.fbDtsg();
       body.set('fb_dtsg', dtsg);
       body.set('jazoest', this.jazoest(dtsg));
+      if (path === '/api/graphql') {
+        // Mirror the web app's GraphQL envelope (captured live 2026-12-03)
+        const { lsd, actor } = this.dtsg || {};
+        if (actor && !body.has('av')) body.set('av', actor);
+        if (!body.has('__user')) body.set('__user', '0');
+        if (!body.has('__a')) body.set('__a', '1');
+        if (!body.has('__comet_req')) body.set('__comet_req', '7');
+        if (lsd) {
+          body.set('lsd', lsd);
+          extra['X-FB-LSD'] = lsd;
+        }
+        const friendly = body.get('fb_api_req_friendly_name');
+        if (friendly) extra['X-FB-Friendly-Name'] = friendly;
+      }
     }
     const res = await fetch(path, {
       method: 'POST',
       credentials: 'include',
-      headers: this.headers({ 'Content-Type': 'application/x-www-form-urlencoded' }),
+      headers: this.headers(extra),
       body: body.toString(),
     });
     const raw = await res.text();
@@ -1415,9 +1440,10 @@ export class IgWeb {
     varKeys: ['reel_ids_arr', 'is_highlight', 'media_id'],
     providedVars: ['__relay_internal__pv__PolarisCommunityNoteStoriesLabelEnabledrelayprovider'],
   };
+  /** The web app's own story seen mutation (captured live 2026-12-03). */
   private static readonly STORY_SEEN_FALLBACK: StorySeenMeta = {
-    docId: '36133297086317984',
-    friendly: 'PolarisAPIReelSeenMutation',
+    docId: '26234228992942885',
+    friendly: 'PolarisStoriesV3SeenMutation',
     varKeys: ['reelId', 'reelMediaId', 'reelMediaOwnerId', 'reelMediaTakenAt', 'viewSeenAt'],
   };
   private static readonly STORY_QUERY_BATCH = 10;
@@ -1871,6 +1897,33 @@ export class IgWeb {
       viewSeenAt: String(nowSec),
     });
     return { ...r, accepted: r.status >= 200 && r.status < 300 && r.json?.status === 'ok' };
+  }
+
+  /** The web app's story like mutation (captured live 2026-12-03). */
+  private static readonly STORY_LIKE_DOC = { docId: '26938887309082050', friendly: 'usePolarisStoriesV4LikeMutationLikeMutation' };
+  private static likeMutationSeq = 0;
+
+  /**
+   * Likes one story slide exactly the way the web app does. A like is recorded instantly and
+   * lists you (with a heart) in the author's viewers list.
+   */
+  public static async likeStory(mediaPk: string): Promise<void> {
+    const pk = String(mediaPk || '').split('_')[0].trim();
+    if (!/^\d+$/.test(pk)) throw new IgError('Invalid story ID.');
+    const actor = await this.actorId();
+    if (!actor) throw new IgError('Could not read the Instagram session token (fb_dtsg). Reload Instagram and try again.');
+    const r = await this.post('/api/graphql', {
+      fb_api_caller_class: 'RelayModern',
+      fb_api_req_friendly_name: this.STORY_LIKE_DOC.friendly,
+      doc_id: this.STORY_LIKE_DOC.docId,
+      variables: JSON.stringify({ input: { actor_id: actor, client_mutation_id: String(++this.likeMutationSeq), media_id: pk } }),
+      server_timestamps: 'true',
+    });
+    if (this.isRateLimitPayload(r.status, r.json, r.raw)) {
+      throw new IgRateLimitError(this.message(r.json, r.status, r.raw) || 'Instagram temporarily restricted likes.', r.status, r.raw);
+    }
+    if (r.status === 200 && r.json?.data?.xig_send_story_like && !r.json?.errors?.length) return;
+    throw new IgError(r.json?.errors?.[0]?.message || this.message(r.json, r.status, r.raw), r.status, r.raw);
   }
 
   /** Reads one reel through the REST shapes (`reels`, `reels_media`, or `reel`). */

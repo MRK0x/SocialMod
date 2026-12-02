@@ -28,6 +28,8 @@ export interface ViewedStoryLogEntry {
   postUrl?: string;
   via: StorySeenMethod | 'rest';
   at: number;
+  /** Story likes sent to this account in the run */
+  liked?: number;
   /** Instagram's own seen record checked after viewing */
   verify?: 'confirmed' | 'unconfirmed' | 'unknown';
 }
@@ -54,6 +56,7 @@ export interface StoryViewerTarget {
   /** Slides to watch per account (0 = all) */
   slidesPerAccount?: number;
   slideOrder?: StorySlideOrder;
+  likeMode?: 'off' | 'one' | 'all';
   /** Watch these accounts instead of a post's audience */
   usernames?: string[];
   /** Seen test: each story of the account gets a different method, for a viewers-list check */
@@ -88,6 +91,7 @@ export type StoryNote =
   | { code: 'noneActive'; checked: number; total: number; failed: number }
   | { code: 'viewing'; slides: number; accounts: number }
   | { code: 'completed'; slides: number; accounts: number }
+  | { code: 'completedLiked'; slides: number; accounts: number; liked: number }
   | { code: 'verifying'; done: number; total: number }
   | { code: 'calibrating'; method: StorySeenMethod }
   | { code: 'calibrated'; method: StorySeenMethod }
@@ -117,6 +121,8 @@ export interface StoryViewerStatus {
   /** Turbo fell back to normal speed after Instagram slowed it down */
   downshifted?: boolean;
   likersFetched?: number;
+  /** Story likes sent in this run */
+  storiesLiked?: number;
   /** Accounts whose view Instagram confirmed / did not record / could not be checked */
   verifyConfirmed?: number;
   verifyUnconfirmed?: number;
@@ -231,6 +237,10 @@ export function formatStoryNote(note: StoryNote | undefined, lang: Language): st
       return ar
         ? 'تعذّر قراءة سجل المشاهدة من إنستقرام للاختبار (اختفت الستوري أو لم يرد) — المتابعة بالطريقة التلقائية، وسيُفحص كل حساب في النهاية.'
         : 'Could not read Instagram\'s seen record for the test (story gone or no answer) — continuing with the automatic method; every account is checked at the end.';
+    case 'completedLiked':
+      return ar
+        ? `اكتمل: شوهد ${note.slides} ستوري لـ ${note.accounts} حساب · ${note.liked} لايك ✓`
+        : `Completed: viewed ${note.slides} stories across ${note.accounts} accounts · ${note.liked} likes ✓`;
     case 'verifying':
       return ar
         ? `جاري التأكد من إنستقرام أن المشاهدات سُجّلت… (${note.done} / ${note.total} حساب)`

@@ -52,6 +52,9 @@ interface AccountRun {
   /** Slides Instagram accepted, kept for the post-run verification */
   viewedSlides: IgUserStoryReel['slides'];
   logEntry?: ViewedStoryLogEntry;
+  liked: number;
+  /** Set before the like request so parallel Turbo workers never like twice in 'one' mode */
+  likeClaimed?: boolean;
 }
 
 /** Wait before reading Instagram's seen record back, so the write has landed */
@@ -399,6 +402,7 @@ export class CommenterStoryViewer {
       audienceLimit: Math.max(1, Math.min(STORY_AUDIENCE_MAX, Math.round(target.audienceLimit ?? r?.storyAudienceLimit ?? 1000))),
       slidesPerAccount: Math.max(0, Math.round(target.slidesPerAccount ?? r?.storySlidesPerAccount ?? 0)),
       slideOrder: target.slideOrder ?? r?.storySlideOrder ?? 'oldest',
+      likeMode: target.likeMode ?? r?.storyLikeMode ?? 'one',
     };
     const key = target.usernames?.length
       ? `users:${target.usernames.join(',').toLowerCase()}|${target.lab ? 'lab' : 'watch'}`
@@ -576,6 +580,7 @@ export class CommenterStoryViewer {
       verifyConfirmed: undefined,
       verifyUnconfirmed: undefined,
       verifyUnknown: undefined,
+      storiesLiked: 0,
       seenMethod: undefined,
       calibration: undefined,
       diagnosticReport: undefined,
@@ -655,7 +660,7 @@ export class CommenterStoryViewer {
           alreadySeenAccounts++;
           continue;
         }
-        accounts.push({ reel, slides: unseen, done: 0, viewed: 0, lastVia: 'graphql', viewedSlides: [] });
+        accounts.push({ reel, slides: unseen, done: 0, viewed: 0, lastVia: 'graphql', viewedSlides: [], liked: 0 });
         totalSlides += unseen.length;
       }
 
@@ -701,23 +706,15 @@ export class CommenterStoryViewer {
         });
         outcome = 'hold';
       } else if (!isStopped()) {
-        const verdict = await this.verifyRun(accounts, token, isStopped);
-        if (!isStopped()) {
-          this.updateStatus({
-            phase: 'done',
-            currentUser: undefined,
-            note: verdict
-              ? {
-                  code: 'verified',
-                  slides: result.slidesViewed,
-                  accounts: result.accountsDone,
-                  confirmed: verdict.confirmed,
-                  unconfirmed: verdict.unconfirmed,
-                  unknown: verdict.unknown,
-                }
-              : { code: 'completed', slides: result.slidesViewed, accounts: result.accountsDone },
-          });
-        }
+        // No post-run seen verification: Instagram's readable seen fields do not reflect
+        // views in real time (they stayed 0 after native views), so it would only mislead.
+        this.updateStatus({
+          phase: 'done',
+          currentUser: undefined,
+          note: result.liked
+            ? { code: 'completedLiked', slides: result.slidesViewed, accounts: result.accountsDone, liked: result.liked }
+            : { code: 'completed', slides: result.slidesViewed, accounts: result.accountsDone },
+        });
       }
     } catch (err: any) {
       if (!isStopped()) {
@@ -755,12 +752,15 @@ export class CommenterStoryViewer {
     target: StoryViewerTarget,
     token: number,
     isStopped: () => boolean
-  ): Promise<{ slidesViewed: number; accountsDone: number; rateLimitReason?: string; calibrationFailed?: boolean }> {
+  ): Promise<{ slidesViewed: number; accountsDone: number; rateLimitReason?: string; calibrationFailed?: boolean; liked?: number }> {
     let slidesViewed = 0;
     let accountsDone = 0;
 
     // 0. Test which seen method Instagram actually records, on the first story(ies)
-    const cal = await this.calibrate(accounts, token);
+    // Instagram exposes no instant read of a viewer's seen state (live tests on 2026-12-03:
+    // every reader stayed 0 even after a native view), so normal runs send the web app's
+    // exact seen mutation without a calibration gate; likes are the instantly visible proof.
+    const cal: CalibrationResult = { outcome: 'unverifiable', used: [], report: {} };
     const usedKeys = new Set<string>();
     for (const u of cal.used) {
       usedKeys.add(`${u.acc.reel.ownerId}:${u.slideIdx}`);
@@ -788,10 +788,9 @@ export class CommenterStoryViewer {
       this.schedulePersist();
       return { slidesViewed, accountsDone, calibrationFailed: true };
     }
-    this.updateStatus({
-      note: cal.outcome === 'confirmed' && cal.method ? { code: 'calibrated', method: cal.method } : { code: 'calibrationUnverifiable' },
-    });
-    const jobMethod: 'auto' | SeenMethod = cal.outcome === 'confirmed' && cal.method ? cal.method : 'auto';
+    const jobMethod: 'auto' | SeenMethod = cal.outcome === 'confirmed' && cal.method ? cal.method : 'graphql';
+    const likeMode = target.likeMode ?? 'off';
+    let likedTotal = 0;
 
     const tasks: SlideTask[] = [];
     for (const acc of accounts) {
@@ -813,6 +812,7 @@ export class CommenterStoryViewer {
       if (acc.viewed > 0) {
         accountsDone++;
         acc.logEntry = {
+          liked: acc.liked || undefined,
           userId: acc.reel.ownerId,
           username: acc.reel.username || acc.reel.ownerId,
           picUrl: acc.reel.picUrl,
@@ -862,6 +862,14 @@ export class CommenterStoryViewer {
           Diagnostics.bump('storiesViewed');
           this.updateStatus({ slidesViewed });
           this.schedulePersist();
+
+          if (likeMode === 'all' || (likeMode === 'one' && !acc.likeClaimed)) {
+            acc.likeClaimed = true;
+            await IgWeb.likeStory(slide.pk);
+            acc.liked++;
+            likedTotal++;
+            this.updateStatus({ storiesLiked: likedTotal });
+          }
         } catch (err: any) {
           if (isRateLimit(err)) {
             const withinDownshift = downshifted && Date.now() - downshiftAt < DOWNSHIFT_PAUSE_MS + 5000;
@@ -912,7 +920,7 @@ export class CommenterStoryViewer {
         finishAccount(acc);
       }
     }
-    return { slidesViewed, accountsDone, rateLimitReason };
+    return { slidesViewed, accountsDone, rateLimitReason, liked: likedTotal };
   }
 
   /**

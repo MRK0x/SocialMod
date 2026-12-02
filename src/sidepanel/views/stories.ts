@@ -291,9 +291,7 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     const viewedToday = logEntries
       .filter((e) => e.at >= dayCutoff)
       .reduce((acc, e) => acc + (e.slidesViewed || 0), 0);
-    const confirmedToday = logEntries
-      .filter((e) => e.at >= dayCutoff && e.verify === 'confirmed')
-      .reduce((acc, e) => acc + (e.slidesViewed || 0), 0);
+    const likedToday = logEntries.filter((e) => e.at >= dayCutoff).reduce((acc, e) => acc + (e.liked || 0), 0);
     const latestAt = logEntries[0]?.at;
     const lastRunText = latestAt ? formatClockTime(latestAt, lang) : c('storiesLastRunNever');
 
@@ -304,7 +302,7 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
       }),
       uiStatTile({
         label: c('storiesStatConfirmed'),
-        value: formatCompactNum(confirmedToday, lang),
+        value: formatCompactNum(likedToday, lang),
       }),
       uiStatTile({
         label: c('storiesStatLastRun'),
@@ -422,6 +420,24 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     );
     settingSyncers.push(() => perChooser.sync(radar()?.storySlidesPerAccount ?? 0));
     controlCard.appendChild(perChooser.root);
+
+    // Story likes: off / first story of each account / every story
+    const likeBlock = document.createElement('div');
+    likeBlock.className = 'radar-sub-block';
+    likeBlock.append(
+      fieldLabel('storiesLikeLbl'),
+      uiSegmented({
+        options: [
+          { value: 'off', label: c('storiesLikeOff') },
+          { value: 'one', label: c('storiesLikeOne') },
+          { value: 'all', label: c('storiesLikeAll') },
+        ],
+        value: r?.storyLikeMode ?? 'one',
+        onChange: (v) => saveRadar({ storyLikeMode: v }),
+      }),
+      hint('storiesLikeHint')
+    );
+    controlCard.appendChild(likeBlock);
 
     // Speed: normal / turbo
     const speedBlock = document.createElement('div');
@@ -646,6 +662,9 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
         'accent'
       )
     );
+    if (status.storiesLiked) {
+      chips.appendChild(uiBadge(`${formatNum(status.storiesLiked, lang)} ${c('storiesLikedChip')}`, 'success'));
+    }
     if (status.commentersFailed > 0) {
       chips.appendChild(
         uiBadge(`${formatNum(status.commentersFailed, lang)} ${c('storiesFailed')}`, 'warning')
@@ -1094,6 +1113,7 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
       const badges = document.createElement('div');
       badges.className = 'radar-chip-row';
       badges.appendChild(countBadge);
+      if (entry.liked) badges.appendChild(uiBadge(`♥ ${formatNum(entry.liked, lang)}`, 'success'));
       if (entry.verify === 'confirmed') badges.appendChild(uiBadge(c('logVerifyConfirmed'), 'success'));
       else if (entry.verify === 'unconfirmed') badges.appendChild(uiBadge(c('logVerifyUnconfirmed'), 'warning'));
       else if (entry.verify === 'unknown') badges.appendChild(uiBadge(c('logVerifyUnknown'), 'neutral'));

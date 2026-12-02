@@ -1359,6 +1359,7 @@ function sanitizeImportedSettings(raw: unknown): Partial<UserSettings> | null {
           radar.storySlidesPerAccount = Math.max(0, Math.min(100, Math.round(r.storySlidesPerAccount)));
         }
         if (r.storySlideOrder === 'oldest' || r.storySlideOrder === 'newest') radar.storySlideOrder = r.storySlideOrder;
+        if (r.storyLikeMode === 'off' || r.storyLikeMode === 'one' || r.storyLikeMode === 'all') radar.storyLikeMode = r.storyLikeMode;
         if (typeof r.commentLikeLimit === 'number' && Number.isFinite(r.commentLikeLimit)) {
           radar.commentLikeLimit = Math.max(0, Math.round(r.commentLikeLimit));
         }
