@@ -172,6 +172,8 @@ flowchart LR
 
 Triggered manually from the post hover pill (`Stories`), the video HUD eye button, or the Side Panel `Stories` view without waiting for AI analysis. Every start goes through a `SerialJobQueue`: if a job is already running, the new one waits and starts automatically when it ends. The queue is stored in the tab's `sessionStorage` (`socialmodStoryQueue`), so a reload restores it and re-queues the interrupted job; an Instagram rate limit holds the queue until the user resumes it. Each job freezes its options when queued: audience source (commenters, likers, or both), account limit (1 to 3,000), slides per account (0 = all), and slide order.
 
+**How a view is sent.** `IgWeb.post` wraps every `/api/graphql` call in the same envelope the website uses: `av` (the `actorID` from the signed-in page config), `lsd` plus the `X-FB-LSD` header, `__user=0`, `__a=1`, `__comet_req=7`, and an `X-FB-Friendly-Name` header. The seen request is the site's own `PolarisStoriesV3SeenMutation` (doc_id `26234228992942885`); without `av`, Instagram answers the mutation normally but drops it. A story like uses `usePolarisStoriesV4LikeMutationLikeMutation` (doc_id `26938887309082050`) and is recorded instantly, listing the viewer with a heart. Instagram exposes no field that reflects a viewer's seen state in real time (the reel `seen` value, the stories tray and the app-host `reels_media` all stayed `0` right after a native view), so runs do not gate on a read-back; the optional like is the visible confirmation. The **Seen test** (`stories.startUsers` with `lab: true`) remains for diagnostics: it views each story of a chosen account with a different method (`graphql`, `v2host`, `v2`, `webroot`) and reports the raw replies and every reader's answer.
+
 Speed is read live from settings. **Normal** runs one view at a time with `storyDelaySeconds`. **Turbo** runs four parallel workers with a 120 to 300 ms gap and shorter paging delays; on the first rate limit it pauses 30 s, re-queues the slide, and continues at normal speed, and a second limit ends the job.
 
 The **Comment Liker** (`src/radar/comment-liker.ts`) reuses the same queue type (`socialmodCommentLikeQueue`): it pages comments until it has enough unique commenters, picks one comment per commenter (skipping your own and those you already liked), and calls `POST /api/v1/web/comments/like/{id}/` with the chosen delay and +/-25% jitter.
@@ -227,23 +229,19 @@ sequenceDiagram
 
   loop Each active account -> its first N unseen slides (oldest or newest first)
     Viewer->>Web: markStorySeen(ownerId, slide.pk, slide.takenAt)
-    Web->>IG: POST /api/graphql (SeenMutation) or /api/v1/stories/reel/seen
+    Web->>IG: POST /api/graphql PolarisStoriesV3SeenMutation (web envelope: av, lsd, __user, __a, __comet_req)
+    opt Story likes = One each (first slide) or Every story
+      Viewer->>Web: likeStory(slide.pk)
+      Web->>IG: POST /api/graphql usePolarisStoriesV4LikeMutationLikeMutation { actor_id, media_id }
+    end
     Viewer->>Viewer: Record slide in socialmodStoryViewerLedger + wait (Normal delay or Turbo gap)
     Viewer-->>Panel: stories.status -> formatStoryNote(note, lang)
-  end
-
-  Viewer->>Web: verifyStoriesSeen(viewed accounts) after a 2.5 s settle
-  Web->>IG: Reels batch (GraphQL, REST reels_media for any reel without `seen`)
-  IG-->>Web: Per-viewer `seen` watermark for each reel
-  Web-->>Viewer: confirmed (seen >= taken_at) / unconfirmed / unknown
-  opt Some accounts unconfirmed
-    Viewer->>Web: markStorySeen again (once), then verify those accounts again
   end
 
   opt Bypass was enabled
     Viewer->>Bg: STORY_SEEN_BYPASS (active: false)
   end
-  Viewer-->>Panel: StoryNote(verified: confirmed / unconfirmed / unknown)
+  Viewer-->>Panel: StoryNote(completed / completedLiked)
 ```
 
 ## 5. Radar Analysis and Comment Training Flow
