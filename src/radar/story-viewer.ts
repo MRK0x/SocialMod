@@ -55,6 +55,20 @@ interface AccountRun {
 
 /** Wait before reading Instagram's seen record back, so the write has landed */
 const VERIFY_SETTLE_MS = 2500;
+const METHOD_KEY = 'socialmodStorySeenMethod';
+/** Accounts tried when a test story vanishes before it can be checked */
+const CALIBRATION_ACCOUNTS = 3;
+
+type SeenMethod = 'graphql' | 'rest';
+
+interface CalibrationResult {
+  outcome: 'confirmed' | 'failed' | 'unverifiable' | 'stopped';
+  method?: SeenMethod;
+  /** Slides spent on the test: counted as processed for their account */
+  used: Array<{ acc: AccountRun; slideIdx: number; accepted: boolean; via?: SeenMethod }>;
+  report: Record<string, unknown>;
+  rateLimitReason?: string;
+}
 
 interface SlideTask {
   acc: AccountRun;
@@ -99,6 +113,8 @@ export class CommenterStoryViewer {
   private static sleepAborts = new Set<() => void>();
   private static bypassActive = false;
   private static persistTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Last seen method Instagram confirmed; tried first in the next calibration */
+  private static preferredMethod: SeenMethod = 'graphql';
 
   private static readonly queue = new SerialJobQueue<StoryViewerTarget>(
     QUEUE_KEY,
@@ -124,6 +140,13 @@ export class CommenterStoryViewer {
         }
       } catch {
         // Keep defaults
+      }
+
+      try {
+        const m = (await chrome.storage.local.get(METHOD_KEY))?.[METHOD_KEY];
+        if (m === 'graphql' || m === 'rest') this.preferredMethod = m;
+      } catch {
+        // Keep default
       }
 
       const d = SettingsManager.get().radar?.storyDelaySeconds;
@@ -527,6 +550,9 @@ export class CommenterStoryViewer {
       verifyConfirmed: undefined,
       verifyUnconfirmed: undefined,
       verifyUnknown: undefined,
+      seenMethod: undefined,
+      calibration: undefined,
+      diagnosticReport: undefined,
       delaySeconds: configuredDelay,
       source: target.source,
       speed: turboAtStart ? 'turbo' : 'normal',
@@ -620,10 +646,10 @@ export class CommenterStoryViewer {
         return 'next';
       }
 
-      // Coordinate with Ghost Story if enabled
+      // Ghost Story blocks the REST seen beacon with a network rule: lift it for the run so
+      // both methods can be tested. The page's own seen requests stay blocked in the MAIN world.
       await IgWeb.loadStorySeenMeta();
-      const needsBypass = Boolean(SettingsManager.get().ghostModeStory) && !IgWeb.hasCapturedStorySeenMeta();
-      if (needsBypass) {
+      if (SettingsManager.get().ghostModeStory) {
         await this.setGhostBypass(true);
       }
 
@@ -633,7 +659,10 @@ export class CommenterStoryViewer {
       });
 
       const result = await this.viewAll(accounts, target, token, isStopped);
-      if (result.rateLimitReason !== undefined) {
+      if (result.calibrationFailed) {
+        this.updateStatus({ phase: 'error', currentUser: undefined, errorNote: { code: 'calibrationFailed' } });
+        outcome = 'hold';
+      } else if (result.rateLimitReason !== undefined) {
         this.updateStatus({
           phase: 'error',
           currentUser: undefined,
@@ -695,15 +724,52 @@ export class CommenterStoryViewer {
     target: StoryViewerTarget,
     token: number,
     isStopped: () => boolean
-  ): Promise<{ slidesViewed: number; accountsDone: number; rateLimitReason?: string }> {
+  ): Promise<{ slidesViewed: number; accountsDone: number; rateLimitReason?: string; calibrationFailed?: boolean }> {
+    let slidesViewed = 0;
+    let accountsDone = 0;
+
+    // 0. Test which seen method Instagram actually records, on the first story(ies)
+    const cal = await this.calibrate(accounts, token);
+    const usedKeys = new Set<string>();
+    for (const u of cal.used) {
+      usedKeys.add(`${u.acc.reel.ownerId}:${u.slideIdx}`);
+      u.acc.done++;
+      if (u.accepted) {
+        const slide = u.acc.slides[u.slideIdx];
+        this.ledger.viewedSlides[slide.pk] = Date.now();
+        u.acc.viewed++;
+        u.acc.viewedSlides.push(slide);
+        if (u.via) u.acc.lastVia = u.via;
+        slidesViewed++;
+        Diagnostics.bump('storiesViewed');
+      }
+    }
+    this.updateStatus({
+      slidesViewed,
+      seenMethod: cal.method,
+      calibration: cal.outcome === 'stopped' ? undefined : cal.outcome,
+      diagnosticReport: cal.outcome === 'confirmed' ? undefined : JSON.stringify(cal.report, null, 1),
+    });
+    if (cal.rateLimitReason !== undefined) return { slidesViewed, accountsDone, rateLimitReason: cal.rateLimitReason };
+    if (cal.outcome === 'stopped') return { slidesViewed, accountsDone };
+    if (cal.outcome === 'failed') {
+      for (const u of cal.used) delete this.ledger.viewedSlides[u.acc.slides[u.slideIdx].pk];
+      this.schedulePersist();
+      return { slidesViewed, accountsDone, calibrationFailed: true };
+    }
+    this.updateStatus({
+      note: cal.outcome === 'confirmed' && cal.method ? { code: 'calibrated', method: cal.method } : { code: 'calibrationUnverifiable' },
+    });
+    const jobMethod: 'auto' | SeenMethod = cal.outcome === 'confirmed' && cal.method ? cal.method : 'auto';
+
     const tasks: SlideTask[] = [];
     for (const acc of accounts) {
-      acc.slides.forEach((_, slideIdx) => tasks.push({ acc, slideIdx }));
+      acc.slides.forEach((_, slideIdx) => {
+        if (!usedKeys.has(`${acc.reel.ownerId}:${slideIdx}`)) tasks.push({ acc, slideIdx });
+      });
     }
 
     let next = 0;
-    let slidesViewed = 0;
-    let accountsDone = 0;
     let downshifted = false;
     let downshiftAt = 0;
     let halted = false;
@@ -712,7 +778,7 @@ export class CommenterStoryViewer {
     const turboNow = () => this.turboWanted() && !downshifted;
 
     const finishAccount = (acc: AccountRun) => {
-      if (acc.done < acc.slides.length) return;
+      if (acc.done < acc.slides.length || acc.logEntry) return;
       if (acc.viewed > 0) {
         accountsDone++;
         acc.logEntry = {
@@ -754,7 +820,9 @@ export class CommenterStoryViewer {
         });
 
         try {
-          const res = await IgWeb.markStorySeen(acc.reel.ownerId, slide.pk, slide.takenAt, acc.reel.reelId);
+          const res = await IgWeb.markStorySeen(acc.reel.ownerId, slide.pk, slide.takenAt, acc.reel.reelId, {
+            method: jobMethod,
+          });
           acc.lastVia = res.via;
           this.ledger.viewedSlides[slide.pk] = Date.now();
           acc.viewed++;
@@ -802,6 +870,10 @@ export class CommenterStoryViewer {
       await worker(0);
     }
 
+    // Accounts whose only slide went to the test still get their log line
+    for (const acc of accounts) {
+      if (acc.done >= acc.slides.length && acc.viewed > 0 && !acc.logEntry) finishAccount(acc);
+    }
     // Accounts cut short by a stop still get their log line
     for (const acc of accounts) {
       if (acc.done < acc.slides.length && acc.viewed > 0) {
@@ -857,7 +929,9 @@ export class CommenterStoryViewer {
             },
           });
           try {
-            await IgWeb.markStorySeen(acc.reel.ownerId, slide.pk, slide.takenAt, acc.reel.reelId);
+            await IgWeb.markStorySeen(acc.reel.ownerId, slide.pk, slide.takenAt, acc.reel.reelId, {
+              method: this.status.seenMethod || 'auto',
+            });
           } catch (err) {
             if (isRateLimit(err)) break;
             Diagnostics.error('StoryViewerRetry', err);
@@ -876,12 +950,116 @@ export class CommenterStoryViewer {
     for (const acc of viewed) {
       const v = verdicts.get(acc.reel.ownerId) || 'unknown';
       if (v === 'confirmed') confirmed++;
-      else if (v === 'unconfirmed') unconfirmed++;
-      else unknown++;
+      else if (v === 'unconfirmed') {
+        unconfirmed++;
+        // Instagram did not record it: forget these slides so the next run tries them again
+        for (const slide of acc.viewedSlides) delete this.ledger.viewedSlides[slide.pk];
+      } else unknown++;
       if (acc.logEntry) acc.logEntry.verify = v;
     }
     this.updateStatus({ verifyConfirmed: confirmed, verifyUnconfirmed: unconfirmed, verifyUnknown: unknown });
     await this.persist();
     return { confirmed, unconfirmed, unknown };
+  }
+
+  /**
+   * Views one story and asks Instagram whether it was recorded, first with the method that
+   * worked last time, then with the other one. The method Instagram confirms is used for
+   * the rest of the job. If a test story vanishes (no seen record to read), the next
+   * account is tried, up to CALIBRATION_ACCOUNTS.
+   */
+  private static async calibrate(accounts: AccountRun[], token: number): Promise<CalibrationResult> {
+    const report: Record<string, unknown> = {
+      at: new Date().toISOString(),
+      extension: chrome.runtime.getManifest?.().version,
+      ghostStory: Boolean(SettingsManager.get().ghostModeStory),
+      ghostBypassed: this.bypassActive,
+      preferredBefore: this.preferredMethod,
+      tests: [] as unknown[],
+    };
+    const used: CalibrationResult['used'] = [];
+    const order: SeenMethod[] = this.preferredMethod === 'rest' ? ['rest', 'graphql'] : ['graphql', 'rest'];
+    let sawDefinitiveNo = false;
+
+    for (const acc of accounts.slice(0, CALIBRATION_ACCOUNTS)) {
+      const slideIdx = 0;
+      const slide = acc.slides[slideIdx];
+      const test: Record<string, unknown> = {
+        ownerId: acc.reel.ownerId,
+        slidePk: slide.pk,
+        takenAt: slide.takenAt,
+        seenBefore: { watermark: acc.reel.seenWatermark, known: acc.reel.seenKnown },
+        attempts: [] as unknown[],
+      };
+      (report.tests as unknown[]).push(test);
+      let accepted = false;
+      let acceptedVia: SeenMethod | undefined;
+      let anyKnown = false;
+
+      for (const m of order) {
+        if (!(await this.waitIfPaused(token))) return { outcome: 'stopped', used, report };
+        this.updateStatus({
+          note: { code: 'calibrating', method: m },
+          currentUser: {
+            id: acc.reel.ownerId,
+            username: acc.reel.username || acc.reel.ownerId,
+            picUrl: acc.reel.picUrl,
+            slideIndex: 1,
+            slideTotal: acc.slides.length,
+          },
+        });
+        const attempt: Record<string, unknown> = { method: m };
+        (test.attempts as unknown[]).push(attempt);
+        IgWeb.lastSeenDebug = null;
+        try {
+          await IgWeb.markStorySeen(acc.reel.ownerId, slide.pk, slide.takenAt, acc.reel.reelId, { method: m });
+          attempt.accepted = true;
+          accepted = true;
+          acceptedVia = acceptedVia || m;
+        } catch (err: any) {
+          attempt.accepted = false;
+          attempt.error = String(err?.message || err).slice(0, 300);
+          if (isRateLimit(err)) {
+            used.push({ acc, slideIdx, accepted, via: acceptedVia });
+            return { outcome: 'failed', used, report, rateLimitReason: err?.message || '' };
+          }
+        }
+        // Read through a widened type: TS narrowed it to null after the reset above
+        const dbg = (IgWeb as { lastSeenDebug: unknown }).lastSeenDebug;
+        attempt.response = dbg ? JSON.parse(JSON.stringify(dbg)) : null;
+
+        if (!(await this.waitDelay(VERIFY_SETTLE_MS, token))) {
+          used.push({ acc, slideIdx, accepted, via: acceptedVia });
+          return { outcome: 'stopped', used, report };
+        }
+        const after = await IgWeb.readSeenBothWays(acc.reel.ownerId);
+        attempt.seenAfter = after;
+        const readings = [after.graphql, after.rest].filter((x) => x.known);
+        if (readings.length) anyKnown = true;
+        const confirmed = readings.some((x) => (x.seen ?? 0) >= slide.takenAt);
+        attempt.confirmed = confirmed;
+        if (confirmed) {
+          used.push({ acc, slideIdx, accepted: true, via: m });
+          this.preferredMethod = m;
+          report.result = `confirmed:${m}`;
+          try {
+            await chrome.storage.local.set({ [METHOD_KEY]: m });
+          } catch {
+            // Ignored
+          }
+          return { outcome: 'confirmed', method: m, used, report };
+        }
+      }
+
+      used.push({ acc, slideIdx, accepted, via: acceptedVia });
+      if (anyKnown) {
+        // Instagram answered with a seen record and neither method moved it
+        sawDefinitiveNo = true;
+        break;
+      }
+    }
+
+    report.result = sawDefinitiveNo ? 'failed' : 'unverifiable';
+    return { outcome: sawDefinitiveNo ? 'failed' : 'unverifiable', used, report };
   }
 }

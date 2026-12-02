@@ -648,6 +648,36 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     }
     card.appendChild(chips);
 
+    if (status.calibration === 'confirmed' && status.seenMethod) {
+      const mRow = document.createElement('div');
+      mRow.className = 'radar-chip-row';
+      mRow.appendChild(
+        uiBadge(`${c('storiesMethodConfirmed')}: ${status.seenMethod === 'graphql' ? 'GraphQL' : 'REST'} ✓`, 'success')
+      );
+      card.appendChild(mRow);
+    }
+
+    if (status.diagnosticReport) {
+      const report = status.diagnosticReport;
+      const dRow = document.createElement('div');
+      dRow.className = 'btn-row';
+      const copyBtn = uiButton({
+        label: c('storiesCopyReport'),
+        variant: 'secondary',
+        size: 'sm',
+        onClick: async () => {
+          try {
+            await navigator.clipboard.writeText(report);
+            copyBtn.textContent = c('storiesReportCopied');
+          } catch {
+            copyBtn.textContent = c('storiesReportCopyFailed');
+          }
+        },
+      });
+      dRow.appendChild(copyBtn);
+      card.appendChild(dRow);
+    }
+
     // Instagram's own seen record, read back after the run
     if (status.verifyConfirmed !== undefined) {
       const vRow = document.createElement('div');

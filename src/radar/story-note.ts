@@ -67,6 +67,10 @@ export type StoryNote =
   | { code: 'viewing'; slides: number; accounts: number }
   | { code: 'completed'; slides: number; accounts: number }
   | { code: 'verifying'; done: number; total: number }
+  | { code: 'calibrating'; method: 'graphql' | 'rest' }
+  | { code: 'calibrated'; method: 'graphql' | 'rest' }
+  | { code: 'calibrationFailed' }
+  | { code: 'calibrationUnverifiable' }
   | { code: 'retryingUnconfirmed'; accounts: number }
   | { code: 'verified'; slides: number; accounts: number; confirmed: number; unconfirmed: number; unknown: number }
   | { code: 'raw'; text: string };
@@ -93,6 +97,11 @@ export interface StoryViewerStatus {
   verifyConfirmed?: number;
   verifyUnconfirmed?: number;
   verifyUnknown?: number;
+  /** Seen method Instagram confirmed for this job (tested on the first story) */
+  seenMethod?: 'graphql' | 'rest';
+  calibration?: 'confirmed' | 'failed' | 'unverifiable';
+  /** Raw evidence (no cookies/tokens) when Instagram did not confirm a test view */
+  diagnosticReport?: string;
   /** Jobs waiting for the current one to finish */
   queue?: JobQueueEntry[];
   queueHeld?: boolean;
@@ -176,6 +185,22 @@ export function formatStoryNote(note: StoryNote | undefined, lang: Language): st
       return ar
         ? `اكتملت المشاهدة: ${note.slides} ستوري لـ ${note.accounts} حساب ✓`
         : `Completed: viewed ${note.slides} stories across ${note.accounts} accounts ✓`;
+    case 'calibrating':
+      return ar
+        ? `اختبار طريقة المشاهدة (${note.method === 'graphql' ? 'GraphQL' : 'REST'}) والتأكد من إنستقرام أنها تُسجَّل…`
+        : `Testing the view method (${note.method === 'graphql' ? 'GraphQL' : 'REST'}) and checking with Instagram that it counts…`;
+    case 'calibrated':
+      return ar
+        ? `أكّد إنستقرام أن المشاهدة تُسجَّل بطريقة ${note.method === 'graphql' ? 'GraphQL' : 'REST'} — جاري الإكمال بها.`
+        : `Instagram confirmed views count via ${note.method === 'graphql' ? 'GraphQL' : 'REST'} — continuing with it.`;
+    case 'calibrationFailed':
+      return ar
+        ? 'لم يسجّل إنستقرام مشاهدة الاختبار بأي طريقة، فتم إيقاف المهمة لتجنّب طلبات بلا فائدة. انسخ تقرير التشخيص وأرسله.'
+        : 'Instagram did not record the test view with either method, so the job stopped to avoid useless requests. Copy the diagnostic report and send it.';
+    case 'calibrationUnverifiable':
+      return ar
+        ? 'تعذّر قراءة سجل المشاهدة من إنستقرام للاختبار (اختفت الستوري أو لم يرد) — المتابعة بالطريقة التلقائية، وسيُفحص كل حساب في النهاية.'
+        : 'Could not read Instagram\'s seen record for the test (story gone or no answer) — continuing with the automatic method; every account is checked at the end.';
     case 'verifying':
       return ar
         ? `جاري التأكد من إنستقرام أن المشاهدات سُجّلت… (${note.done} / ${note.total} حساب)`
