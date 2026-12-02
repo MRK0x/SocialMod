@@ -10,6 +10,8 @@ export interface ViewedStoryLogEntry {
   postUrl?: string;
   via: 'graphql' | 'rest';
   at: number;
+  /** Instagram's own seen record checked after viewing */
+  verify?: 'confirmed' | 'unconfirmed' | 'unknown';
 }
 
 /** Whose stories to watch for a post */
@@ -64,10 +66,13 @@ export type StoryNote =
   | { code: 'noneActive'; checked: number; total: number; failed: number }
   | { code: 'viewing'; slides: number; accounts: number }
   | { code: 'completed'; slides: number; accounts: number }
+  | { code: 'verifying'; done: number; total: number }
+  | { code: 'retryingUnconfirmed'; accounts: number }
+  | { code: 'verified'; slides: number; accounts: number; confirmed: number; unconfirmed: number; unknown: number }
   | { code: 'raw'; text: string };
 
 export interface StoryViewerStatus {
-  phase: 'idle' | 'fetching_comments' | 'checking_stories' | 'viewing' | 'paused' | 'done' | 'stopped' | 'error';
+  phase: 'idle' | 'fetching_comments' | 'checking_stories' | 'viewing' | 'verifying' | 'paused' | 'done' | 'stopped' | 'error';
   targetLabel: string;
   commentsFetched: number;
   commentersFound: number;
@@ -84,6 +89,10 @@ export interface StoryViewerStatus {
   /** Turbo fell back to normal speed after Instagram slowed it down */
   downshifted?: boolean;
   likersFetched?: number;
+  /** Accounts whose view Instagram confirmed / did not record / could not be checked */
+  verifyConfirmed?: number;
+  verifyUnconfirmed?: number;
+  verifyUnknown?: number;
   /** Jobs waiting for the current one to finish */
   queue?: JobQueueEntry[];
   queueHeld?: boolean;
@@ -167,6 +176,22 @@ export function formatStoryNote(note: StoryNote | undefined, lang: Language): st
       return ar
         ? `اكتملت المشاهدة: ${note.slides} ستوري لـ ${note.accounts} حساب ✓`
         : `Completed: viewed ${note.slides} stories across ${note.accounts} accounts ✓`;
+    case 'verifying':
+      return ar
+        ? `جاري التأكد من إنستقرام أن المشاهدات سُجّلت… (${note.done} / ${note.total} حساب)`
+        : `Confirming with Instagram that the views were recorded… (${note.done} / ${note.total} accounts)`;
+    case 'retryingUnconfirmed':
+      return ar
+        ? `${note.accounts} حساب لم تُسجّل مشاهدته بعد — إعادة المشاهدة مرة واحدة ثم إعادة التأكد…`
+        : `${note.accounts} accounts not recorded yet — viewing them once more, then checking again…`;
+    case 'verified': {
+      const extra = ar
+        ? `${note.unconfirmed ? ` · ${note.unconfirmed} لم يسجّلها إنستقرام` : ''}${note.unknown ? ` · ${note.unknown} تعذّر التأكد (انتهت أو لم يرد إنستقرام)` : ''}`
+        : `${note.unconfirmed ? ` · ${note.unconfirmed} not recorded by Instagram` : ''}${note.unknown ? ` · ${note.unknown} could not be checked (expired or no answer)` : ''}`;
+      return ar
+        ? `اكتمل: ${note.slides} ستوري لـ ${note.accounts} حساب · مؤكَّد من إنستقرام: ${note.confirmed} / ${note.accounts}${extra}`
+        : `Completed: ${note.slides} stories across ${note.accounts} accounts · confirmed by Instagram: ${note.confirmed} / ${note.accounts}${extra}`;
+    }
     case 'raw':
       return localizeError(note.text, lang);
   }

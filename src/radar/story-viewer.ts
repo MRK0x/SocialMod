@@ -48,7 +48,13 @@ interface AccountRun {
   done: number;
   viewed: number;
   lastVia: 'graphql' | 'rest';
+  /** Slides Instagram accepted, kept for the post-run verification */
+  viewedSlides: IgUserStoryReel['slides'];
+  logEntry?: ViewedStoryLogEntry;
 }
+
+/** Wait before reading Instagram's seen record back, so the write has landed */
+const VERIFY_SETTLE_MS = 2500;
 
 interface SlideTask {
   acc: AccountRun;
@@ -160,6 +166,7 @@ export class CommenterStoryViewer {
       this.status.phase === 'fetching_comments' ||
       this.status.phase === 'checking_stories' ||
       this.status.phase === 'viewing' ||
+      this.status.phase === 'verifying' ||
       this.status.phase === 'paused'
     );
   }
@@ -517,6 +524,9 @@ export class CommenterStoryViewer {
       totalSlides: 0,
       accountsDone: 0,
       slidesViewed: 0,
+      verifyConfirmed: undefined,
+      verifyUnconfirmed: undefined,
+      verifyUnknown: undefined,
       delaySeconds: configuredDelay,
       source: target.source,
       speed: turboAtStart ? 'turbo' : 'normal',
@@ -593,7 +603,7 @@ export class CommenterStoryViewer {
           alreadySeenAccounts++;
           continue;
         }
-        accounts.push({ reel, slides: unseen, done: 0, viewed: 0, lastVia: 'rest' });
+        accounts.push({ reel, slides: unseen, done: 0, viewed: 0, lastVia: 'rest', viewedSlides: [] });
         totalSlides += unseen.length;
       }
 
@@ -631,11 +641,23 @@ export class CommenterStoryViewer {
         });
         outcome = 'hold';
       } else if (!isStopped()) {
-        this.updateStatus({
-          phase: 'done',
-          currentUser: undefined,
-          note: { code: 'completed', slides: result.slidesViewed, accounts: result.accountsDone },
-        });
+        const verdict = await this.verifyRun(accounts, token, isStopped);
+        if (!isStopped()) {
+          this.updateStatus({
+            phase: 'done',
+            currentUser: undefined,
+            note: verdict
+              ? {
+                  code: 'verified',
+                  slides: result.slidesViewed,
+                  accounts: result.accountsDone,
+                  confirmed: verdict.confirmed,
+                  unconfirmed: verdict.unconfirmed,
+                  unknown: verdict.unknown,
+                }
+              : { code: 'completed', slides: result.slidesViewed, accounts: result.accountsDone },
+          });
+        }
       }
     } catch (err: any) {
       if (!isStopped()) {
@@ -693,19 +715,17 @@ export class CommenterStoryViewer {
       if (acc.done < acc.slides.length) return;
       if (acc.viewed > 0) {
         accountsDone++;
-        this.ledger.log = [
-          {
-            userId: acc.reel.ownerId,
-            username: acc.reel.username || acc.reel.ownerId,
-            picUrl: acc.reel.picUrl,
-            slidesViewed: acc.viewed,
-            postShortcode: target.shortcode,
-            postUrl: target.postUrl,
-            via: acc.lastVia,
-            at: Date.now(),
-          },
-          ...this.ledger.log,
-        ].slice(0, MAX_LOG);
+        acc.logEntry = {
+          userId: acc.reel.ownerId,
+          username: acc.reel.username || acc.reel.ownerId,
+          picUrl: acc.reel.picUrl,
+          slidesViewed: acc.viewed,
+          postShortcode: target.shortcode,
+          postUrl: target.postUrl,
+          via: acc.lastVia,
+          at: Date.now(),
+        };
+        this.ledger.log = [acc.logEntry, ...this.ledger.log].slice(0, MAX_LOG);
         this.updateStatus({ accountsDone });
         this.schedulePersist();
       }
@@ -738,6 +758,7 @@ export class CommenterStoryViewer {
           acc.lastVia = res.via;
           this.ledger.viewedSlides[slide.pk] = Date.now();
           acc.viewed++;
+          acc.viewedSlides.push(slide);
           slidesViewed++;
           Diagnostics.bump('storiesViewed');
           this.updateStatus({ slidesViewed });
@@ -789,5 +810,78 @@ export class CommenterStoryViewer {
       }
     }
     return { slidesViewed, accountsDone, rateLimitReason };
+  }
+
+  /**
+   * Reads Instagram's own seen record back for every account viewed in this run.
+   * Accounts Instagram did not record are viewed once more and checked again, so the
+   * final numbers are what Instagram itself reports, not what our requests assumed.
+   */
+  private static async verifyRun(
+    accounts: AccountRun[],
+    token: number,
+    isStopped: () => boolean
+  ): Promise<{ confirmed: number; unconfirmed: number; unknown: number } | null> {
+    const viewed = accounts.filter((a) => a.viewedSlides.length > 0);
+    if (!viewed.length) return null;
+
+    const check = async (list: AccountRun[]) => {
+      this.updateStatus({ phase: 'verifying', currentUser: undefined, note: { code: 'verifying', done: 0, total: list.length } });
+      if (!(await this.waitDelay(VERIFY_SETTLE_MS, token))) return null;
+      return IgWeb.verifyStoriesSeen(
+        list.map((a) => ({ ownerId: a.reel.ownerId, takenAt: Math.max(...a.viewedSlides.map((s) => s.takenAt)) })),
+        {
+          shouldCancel: isStopped,
+          onProgress: (done, total) => this.updateStatus({ note: { code: 'verifying', done, total } }),
+        }
+      );
+    };
+
+    let verdicts = await check(viewed);
+    if (!verdicts || isStopped()) return null;
+
+    // One more view for accounts Instagram answered about but did not record
+    const retry = viewed.filter((a) => verdicts!.get(a.reel.ownerId) === 'unconfirmed');
+    if (retry.length) {
+      this.updateStatus({ phase: 'viewing', note: { code: 'retryingUnconfirmed', accounts: retry.length } });
+      for (const acc of retry) {
+        for (const slide of acc.viewedSlides) {
+          if (!(await this.waitIfPaused(token))) return null;
+          this.updateStatus({
+            currentUser: {
+              id: acc.reel.ownerId,
+              username: acc.reel.username || acc.reel.ownerId,
+              picUrl: acc.reel.picUrl,
+              slideIndex: acc.viewedSlides.indexOf(slide) + 1,
+              slideTotal: acc.viewedSlides.length,
+            },
+          });
+          try {
+            await IgWeb.markStorySeen(acc.reel.ownerId, slide.pk, slide.takenAt, acc.reel.reelId);
+          } catch (err) {
+            if (isRateLimit(err)) break;
+            Diagnostics.error('StoryViewerRetry', err);
+          }
+          if (!(await this.waitDelay(Math.max(1000, this.currentDelayMs()), token))) return null;
+        }
+      }
+      const again = await check(retry);
+      if (!again || isStopped()) return null;
+      for (const [id, v] of again) verdicts.set(id, v);
+    }
+
+    let confirmed = 0;
+    let unconfirmed = 0;
+    let unknown = 0;
+    for (const acc of viewed) {
+      const v = verdicts.get(acc.reel.ownerId) || 'unknown';
+      if (v === 'confirmed') confirmed++;
+      else if (v === 'unconfirmed') unconfirmed++;
+      else unknown++;
+      if (acc.logEntry) acc.logEntry.verify = v;
+    }
+    this.updateStatus({ verifyConfirmed: confirmed, verifyUnconfirmed: unconfirmed, verifyUnknown: unknown });
+    await this.persist();
+    return { confirmed, unconfirmed, unknown };
   }
 }

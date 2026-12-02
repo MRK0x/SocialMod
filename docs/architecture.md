@@ -232,10 +232,18 @@ sequenceDiagram
     Viewer-->>Panel: stories.status -> formatStoryNote(note, lang)
   end
 
+  Viewer->>Web: verifyStoriesSeen(viewed accounts) after a 2.5 s settle
+  Web->>IG: Reels batch (GraphQL, REST reels_media for any reel without `seen`)
+  IG-->>Web: Per-viewer `seen` watermark for each reel
+  Web-->>Viewer: confirmed (seen >= taken_at) / unconfirmed / unknown
+  opt Some accounts unconfirmed
+    Viewer->>Web: markStorySeen again (once), then verify those accounts again
+  end
+
   opt Bypass was enabled
     Viewer->>Bg: STORY_SEEN_BYPASS (active: false)
   end
-  Viewer-->>Panel: StoryNote(completed)
+  Viewer-->>Panel: StoryNote(verified: confirmed / unconfirmed / unknown)
 ```
 
 ## 5. Radar Analysis and Comment Training Flow

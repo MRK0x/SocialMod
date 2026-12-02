@@ -591,6 +591,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const running =
       st.phase === 'fetching_comments' ||
       st.phase === 'checking_stories' ||
+      st.phase === 'verifying' ||
       st.phase === 'viewing' ||
       st.phase === 'paused';
     railDotStories.hidden = !running;

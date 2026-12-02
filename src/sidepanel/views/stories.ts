@@ -148,6 +148,7 @@ function isStoryRunning(phase: StoryViewerStatus['phase']): boolean {
   return (
     phase === 'fetching_comments' ||
     phase === 'checking_stories' ||
+    phase === 'verifying' ||
     phase === 'viewing' ||
     phase === 'paused'
   );
@@ -285,6 +286,9 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     const viewedToday = logEntries
       .filter((e) => e.at >= dayCutoff)
       .reduce((acc, e) => acc + (e.slidesViewed || 0), 0);
+    const confirmedToday = logEntries
+      .filter((e) => e.at >= dayCutoff && e.verify === 'confirmed')
+      .reduce((acc, e) => acc + (e.slidesViewed || 0), 0);
     const latestAt = logEntries[0]?.at;
     const lastRunText = latestAt ? formatClockTime(latestAt, lang) : c('storiesLastRunNever');
 
@@ -292,6 +296,10 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
       uiStatTile({
         label: c('storiesStatToday'),
         value: formatCompactNum(viewedToday, lang),
+      }),
+      uiStatTile({
+        label: c('storiesStatConfirmed'),
+        value: formatCompactNum(confirmedToday, lang),
       }),
       uiStatTile({
         label: c('storiesStatLastRun'),
@@ -640,6 +648,26 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     }
     card.appendChild(chips);
 
+    // Instagram's own seen record, read back after the run
+    if (status.verifyConfirmed !== undefined) {
+      const vRow = document.createElement('div');
+      vRow.className = 'radar-chip-row';
+      vRow.appendChild(
+        uiBadge(`${formatNum(status.verifyConfirmed, lang)} ${c('storiesVerifyConfirmed')}`, 'success')
+      );
+      if (status.verifyUnconfirmed) {
+        vRow.appendChild(
+          uiBadge(`${formatNum(status.verifyUnconfirmed, lang)} ${c('storiesVerifyUnconfirmed')}`, 'warning')
+        );
+      }
+      if (status.verifyUnknown) {
+        vRow.appendChild(
+          uiBadge(`${formatNum(status.verifyUnknown, lang)} ${c('storiesVerifyUnknown')}`, 'neutral')
+        );
+      }
+      card.appendChild(vRow);
+    }
+
     if (status.ghostBypassed) {
       card.appendChild(uiBanner({ text: c('storiesGhostNote'), tone: 'warning' }));
     }
@@ -982,9 +1010,15 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
       left.append(uLink, timeSpan);
 
       const word = entry.slidesViewed === 1 ? c('storiesSlideWord') : c('storiesSlidesWord');
-      const countBadge = uiBadge(`${formatNum(entry.slidesViewed, lang)} ${word}`, 'success');
+      const countBadge = uiBadge(`${formatNum(entry.slidesViewed, lang)} ${word}`, 'neutral');
+      const badges = document.createElement('div');
+      badges.className = 'radar-chip-row';
+      badges.appendChild(countBadge);
+      if (entry.verify === 'confirmed') badges.appendChild(uiBadge(c('logVerifyConfirmed'), 'success'));
+      else if (entry.verify === 'unconfirmed') badges.appendChild(uiBadge(c('logVerifyUnconfirmed'), 'warning'));
+      else if (entry.verify === 'unknown') badges.appendChild(uiBadge(c('logVerifyUnknown'), 'neutral'));
 
-      row.append(left, countBadge);
+      row.append(left, badges);
       list.appendChild(row);
     }
     logHost.appendChild(list);

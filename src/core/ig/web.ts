@@ -83,8 +83,13 @@ export interface IgUserStoryReel {
   fullName?: string;
   picUrl?: string;
   seenWatermark: number;
+  /** True when Instagram's response actually carried the `seen` field (0 can then mean "never seen") */
+  seenKnown: boolean;
   slides: IgStorySlide[];
 }
+
+/** Instagram's own answer to "did this account's story get my view?" */
+export type StorySeenVerdict = 'confirmed' | 'unconfirmed' | 'unknown';
 
 export interface StorySeenMeta {
   docId: string;
@@ -1291,6 +1296,7 @@ export class IgWeb {
       fullName: user?.full_name ? String(user.full_name) : undefined,
       picUrl: user?.profile_pic_url ? String(user.profile_pic_url) : undefined,
       seenWatermark,
+      seenKnown: node.seen !== undefined && node.seen !== null && Number.isFinite(Number(node.seen)),
       slides,
     };
   }
@@ -1558,6 +1564,56 @@ export class IgWeb {
       `[SocialMod Stories] total=${total} checked=${checked} failed=${failed} withStory=${reels.length} via=${method}${lastError ? ` lastError="${lastError}"` : ''}`
     );
     return { reels, checked, failed, total, error: lastError || undefined, aborted };
+  }
+
+  /**
+   * Asks Instagram, after viewing, whether each story is recorded as seen by this account.
+   * Instagram keeps a per-viewer `seen` watermark for every reel (it is what turns the story
+   * ring grey and what puts you in the author's viewers list). A view is `confirmed` only
+   * when that server watermark has reached the slide's `taken_at`; `unconfirmed` when
+   * Instagram answered but the watermark is behind; `unknown` when no answer carried the
+   * field (story expired, request failed, or the response omitted `seen`).
+   */
+  public static async verifyStoriesSeen(
+    items: Array<{ ownerId: string; takenAt: number }>,
+    opts: { shouldCancel?: () => boolean; batchDelayMs?: number; onProgress?: (done: number, total: number) => void } = {}
+  ): Promise<Map<string, StorySeenVerdict>> {
+    const expected = new Map<string, number>();
+    for (const it of items) {
+      if (!/^\d+$/.test(it.ownerId)) continue;
+      expected.set(it.ownerId, Math.max(expected.get(it.ownerId) || 0, Math.floor(it.takenAt)));
+    }
+    const ids = Array.from(expected.keys());
+    const out = new Map<string, StorySeenVerdict>();
+    const B = this.STORY_QUERY_BATCH;
+    const gap = Math.max(0, opts.batchDelayMs ?? 300);
+
+    for (let i = 0; i < ids.length; i += B) {
+      if (opts.shouldCancel?.()) break;
+      const batch = ids.slice(i, i + B);
+      const byOwner = new Map<string, IgUserStoryReel>();
+      try {
+        const gql = await this.tryGraphqlReelsBatch(batch);
+        if (gql.ok) for (const r of gql.reels) if (r.seenKnown) byOwner.set(r.ownerId, r);
+        // REST reels_media always carries `seen`: use it for anything GraphQL left unanswered
+        const missing = batch.filter((id) => !byOwner.has(id));
+        if (missing.length && !opts.shouldCancel?.()) {
+          const rest = await this.tryRestReelsBatch(missing);
+          if (rest) for (const r of rest) if (r.seenKnown && !byOwner.has(r.ownerId)) byOwner.set(r.ownerId, r);
+        }
+      } catch {
+        // Rate limit or network: leave this batch as unknown rather than guessing
+      }
+      for (const id of batch) {
+        const reel = byOwner.get(id);
+        const want = expected.get(id) || 0;
+        out.set(id, !reel ? 'unknown' : reel.seenWatermark >= want && want > 0 ? 'confirmed' : 'unconfirmed');
+      }
+      opts.onProgress?.(Math.min(ids.length, i + B), ids.length);
+      if (i + B < ids.length && gap > 0) await sleep(gap);
+    }
+    for (const id of ids) if (!out.has(id)) out.set(id, 'unknown');
+    return out;
   }
 
   /** Back-compat wrapper: only the reels. Prefer `discoverStories` to see failures. */
