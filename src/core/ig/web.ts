@@ -88,6 +88,15 @@ export interface IgUserStoryReel {
   slides: IgStorySlide[];
 }
 
+export type SeenMethod = 'graphql' | 'v2' | 'v2host' | 'webroot';
+export type SeenReader = 'graphql' | 'rest' | 'userStory' | 'host';
+export interface SeenReading {
+  ok: boolean;
+  status: number;
+  known: boolean;
+  seen?: number;
+}
+
 /** Instagram's own answer to "did this account's story get my view?" */
 export type StorySeenVerdict = 'confirmed' | 'unconfirmed' | 'unknown';
 
@@ -896,6 +905,62 @@ export class IgWeb {
       cursor = next;
       if (pageDelayMs > 0 && out.length < max) await sleep(pageDelayMs);
     }
+
+    // The ranked list stops near 1,000. The chronological list (what the app pages through)
+    // goes further: merge it in until the limit, www first, then the app host.
+    let chronoCursor = '';
+    let useHost = false;
+    const chronoSeen = new Set<string>();
+    for (let page = 0; page < 80 && out.length < max; page++) {
+      if (opts.shouldCancel?.()) break;
+      const qs = chronoCursor ? `?max_id=${encodeURIComponent(chronoCursor)}` : '';
+      const path = `/api/v1/media/${encodeURIComponent(pk)}/likers_chrono/${qs}`;
+      let status = 0;
+      let json: any = null;
+      let raw = '';
+      if (!useHost) {
+        const res = await fetch(path, { credentials: 'include', headers: this.headers() });
+        status = res.status;
+        raw = await res.text();
+        json = this.parse(raw);
+        if ((status === 404 || !json) && page === 0) {
+          useHost = true;
+        }
+      }
+      if (useHost) {
+        const h = await this.hostRequest('GET', path);
+        status = h.status;
+        raw = h.body;
+        json = h.json;
+      }
+      if (this.isRateLimitPayload(status, json, raw)) {
+        throw new IgRateLimitError(this.message(json, status, raw) || 'Instagram temporarily rate-limited the likers list.', status, raw);
+      }
+      const users: any[] = Array.isArray(json?.users) ? json.users : [];
+      if (status !== 200 || !users.length) break;
+      const before = out.length;
+      for (const u of users) {
+        const id = String(u?.pk || u?.id || '');
+        if (!/^\d+$/.test(id) || seen.has(id) || !u?.username) continue;
+        seen.add(id);
+        out.push({
+          id,
+          username: String(u.username),
+          fullName: u.full_name ? String(u.full_name) : undefined,
+          picUrl: u.profile_pic_url ? String(u.profile_pic_url) : undefined,
+          isPrivate: Boolean(u.is_private),
+          latestReelMedia: Number(u.latest_reel_media) || undefined,
+        });
+        if (out.length >= max) break;
+      }
+      opts.onPage?.(out.length, page + 1);
+      const rawNext = json?.next_max_id;
+      const next = typeof rawNext === 'string' ? rawNext : rawNext ? JSON.stringify(rawNext) : '';
+      if (!next || chronoSeen.has(next) || (out.length === before && page > 0)) break;
+      chronoSeen.add(next);
+      chronoCursor = next;
+      if (pageDelayMs > 0 && out.length < max) await sleep(pageDelayMs);
+    }
     return out;
   }
 
@@ -1610,6 +1675,21 @@ export class IgWeb {
               if (!prev || r.seenWatermark > prev.seenWatermark) byOwner.set(r.ownerId, r);
             }
           }
+          // The app host's reels_media (what the mobile app reads) as a third opinion
+          const still = batch.filter((id) => {
+            const r = byOwner.get(id);
+            return !r || r.seenWatermark < (expected.get(id) || 0);
+          });
+          if (still.length && !opts.shouldCancel?.()) {
+            const h = await this.hostRequest('GET', `/api/v1/feed/reels_media/?${still.map((id) => `reel_ids=${id}`).join('&')}`);
+            if (h.ok && h.json) {
+              for (const r of this.extractReelsFromPayload(h.json)) {
+                if (!r.seenKnown) continue;
+                const prev = byOwner.get(r.ownerId);
+                if (!prev || r.seenWatermark > prev.seenWatermark) byOwner.set(r.ownerId, r);
+              }
+            }
+          }
         }
       } catch {
         // Rate limit or network: leave this batch as unknown rather than guessing
@@ -1639,34 +1719,90 @@ export class IgWeb {
   }
 
   /** Raw outcome of the last seen request, for the diagnostic report (no cookies or tokens). */
-  public static lastSeenDebug: { method: 'graphql' | 'rest'; status: number; body: string; docId?: string; friendly?: string } | null =
-    null;
+  public static lastSeenDebug: { method: SeenMethod; status: number; body: string; docId?: string; friendly?: string } | null = null;
+
+  /** Ways to tell Instagram a story was viewed, in default trial order. */
+  public static readonly SEEN_METHODS: SeenMethod[] = ['graphql', 'v2host', 'v2', 'webroot'];
+
+  /** i.instagram.com request relayed by the background (same session cookies, whitelisted paths). */
+  public static async hostRequest(
+    method: 'GET' | 'POST',
+    path: string,
+    body?: string
+  ): Promise<{ ok: boolean; status: number; body: string; json: any }> {
+    try {
+      const res = (await chrome.runtime.sendMessage({ action: 'IG_HOST_REQUEST', method, path, body, csrf: this.csrf() })) as
+        | { ok: boolean; status: number; body: string }
+        | undefined;
+      const text = String(res?.body || '');
+      return { ok: Boolean(res?.ok), status: Number(res?.status) || 0, body: text, json: this.parse(text) };
+    } catch (err: any) {
+      return { ok: false, status: 0, body: String(err?.message || err), json: null };
+    }
+  }
+
+  /** App-style batched seen payload (`/api/v2/media/seen/`), form-encoded as `signed_body`. */
+  private static v2SeenBody(ownerId: string, pk: string, taken: number, nowSec: number): string {
+    const payload = {
+      reels: { [`${pk}_${ownerId}_${ownerId}`]: [`${taken}_${nowSec}`] },
+      container_module: 'feed_timeline',
+      reel_media_skipped: {},
+      live_vods: {},
+      live_vods_skipped: {},
+      nuxes: {},
+      nuxes_skipped: {},
+      _uid: this.myId(),
+      _csrftoken: this.csrf(),
+    };
+    return new URLSearchParams({ signed_body: `SIGNATURE.${JSON.stringify(payload)}` }).toString();
+  }
 
   /**
    * Marks a single story slide as seen so the account appears in the author's viewers list.
-   * `method: 'auto'` tries the GraphQL seen mutation, then web REST. A GraphQL reply only
-   * counts as accepted when its data root is non-null and carries no errors: Instagram
-   * answers `{"data":{"...":null}}` when it ignores the mutation.
+   * `auto` tries GraphQL then the app endpoint. Every method counts only on an explicit
+   * success reply: GraphQL needs a non-null data root without errors (Instagram answers
+   * `{"data":{"...":null}}` when it ignores the mutation), REST needs `status: "ok"`.
+   * Whether Instagram really recorded the view is checked separately (verifyStoriesSeen).
    */
   public static async markStorySeen(
     ownerId: string,
     storyPk: string,
     takenAtSec: number,
     reelId?: string,
-    opts: { method?: 'auto' | 'graphql' | 'rest' } = {}
-  ): Promise<{ via: 'graphql' | 'rest' }> {
+    opts: { method?: 'auto' | SeenMethod } = {}
+  ): Promise<{ via: SeenMethod }> {
     const cleanOwner = String(ownerId || '').trim();
     const cleanPk = String(storyPk || '').split('_')[0].trim();
     if (!/^\d+$/.test(cleanOwner) || !/^\d+$/.test(cleanPk)) {
       throw new IgError('Invalid story or owner ID.');
     }
-    const method = opts.method || 'auto';
     const nowSec = Math.floor(Date.now() / 1000);
     const taken = takenAtSec > 0 ? Math.floor(takenAtSec) : nowSec - 60;
     const rid = reelId || cleanOwner;
-    let gqlError = '';
+    const order: SeenMethod[] = !opts.method || opts.method === 'auto' ? ['graphql', 'v2host'] : [opts.method];
+    let lastError = '';
 
-    if (method !== 'rest') {
+    for (const m of order) {
+      const r = await this.sendSeen(m, cleanOwner, cleanPk, taken, nowSec, rid);
+      this.lastSeenDebug = { method: m, status: r.status, body: r.raw.slice(0, 700), docId: r.docId, friendly: r.friendly };
+      if (this.isRateLimitPayload(r.status, r.json, r.raw)) {
+        throw new IgRateLimitError(this.message(r.json, r.status, r.raw) || 'Instagram rate-limited story views.', r.status, r.raw);
+      }
+      if (r.accepted) return { via: m };
+      lastError = this.message(r.json, r.status, r.raw);
+    }
+    throw new IgError(lastError || 'Story seen request was not accepted.');
+  }
+
+  private static async sendSeen(
+    m: SeenMethod,
+    owner: string,
+    pk: string,
+    taken: number,
+    nowSec: number,
+    rid: string
+  ): Promise<{ status: number; json: any; raw: string; accepted: boolean; docId?: string; friendly?: string }> {
+    if (m === 'graphql') {
       let meta = await this.loadStorySeenMeta();
       if (!meta?.docId) {
         await this.probeLiveStoryOps();
@@ -1675,106 +1811,114 @@ export class IgWeb {
         }
         meta = this.storySeenMeta || this.STORY_SEEN_FALLBACK;
       }
-      if (meta?.docId) {
-        const variables: Record<string, unknown> = {
-          reelId: rid,
-          reelMediaId: cleanPk,
-          reelMediaOwnerId: cleanOwner,
-          reelMediaTakenAt: taken,
-          viewSeenAt: nowSec,
-        };
-        if (meta.varKeys?.includes('skippedMediaIds')) {
-          variables.skippedMediaIds = [];
-        }
-        const friendly = meta.friendly || 'PolarisStoriesV3SeenMutation';
-        const r = await this.post('/api/graphql', {
-          fb_api_caller_class: 'RelayModern',
-          fb_api_req_friendly_name: friendly,
-          doc_id: meta.docId,
-          variables: JSON.stringify(variables),
-          server_timestamps: 'true',
-        });
-        this.lastSeenDebug = { method: 'graphql', status: r.status, body: r.raw.slice(0, 700), docId: meta.docId, friendly };
-        if (this.isRateLimitPayload(r.status, r.json, r.raw)) {
-          throw new IgRateLimitError(
-            this.message(r.json, r.status, r.raw) || 'Instagram rate-limited story views.',
-            r.status,
-            r.raw
-          );
-        }
-        const data = r.json?.data;
-        const roots = data && typeof data === 'object' ? Object.values(data) : [];
-        const accepted = r.status === 200 && roots.length > 0 && roots.some((v) => v !== null && v !== undefined) && !r.json?.errors?.length;
-        if (accepted) return { via: 'graphql' };
-        gqlError = this.message(r.json, r.status, r.raw);
-        // A rotated/expired persisted id: forget it so the live one is resolved next time
-        if (r.status === 400 || r.json?.errors?.length) {
-          this.storySeenMeta = null;
-          try {
-            void chrome.storage.local.remove(this.SEEN_META_KEY);
-          } catch {
-            // Ignored
-          }
+      const variables: Record<string, unknown> = {
+        reelId: rid,
+        reelMediaId: pk,
+        reelMediaOwnerId: owner,
+        reelMediaTakenAt: taken,
+        viewSeenAt: nowSec,
+      };
+      if (meta.varKeys?.includes('skippedMediaIds')) variables.skippedMediaIds = [];
+      const friendly = meta.friendly || 'PolarisAPIReelSeenMutation';
+      const r = await this.post('/api/graphql', {
+        fb_api_caller_class: 'RelayModern',
+        fb_api_req_friendly_name: friendly,
+        doc_id: meta.docId,
+        variables: JSON.stringify(variables),
+        server_timestamps: 'true',
+      });
+      const data = r.json?.data;
+      const roots = data && typeof data === 'object' ? Object.values(data) : [];
+      const accepted =
+        r.status === 200 && roots.length > 0 && roots.some((v) => v !== null && v !== undefined) && !r.json?.errors?.length;
+      if (!accepted && (r.status === 400 || r.json?.errors?.length)) {
+        this.storySeenMeta = null;
+        try {
+          void chrome.storage.local.remove(this.SEEN_META_KEY);
+        } catch {
+          // Ignored
         }
       }
-      if (method === 'graphql') throw new IgError(gqlError || 'Story seen mutation was not accepted.');
+      return { ...r, accepted, docId: meta.docId, friendly };
     }
 
-    const r = await this.post('/api/v1/stories/reel/seen', {
-      reelMediaId: cleanPk,
-      reelMediaOwnerId: cleanOwner,
+    if (m === 'v2' || m === 'v2host') {
+      const path = '/api/v2/media/seen/?reel=1&live_vod=0';
+      const body = this.v2SeenBody(owner, pk, taken, nowSec);
+      if (m === 'v2host') {
+        const h = await this.hostRequest('POST', path, body);
+        return { status: h.status, json: h.json, raw: h.body, accepted: h.status === 200 && h.json?.status === 'ok' };
+      }
+      const res = await fetch(path, {
+        method: 'POST',
+        credentials: 'include',
+        headers: this.headers({ 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }),
+        body,
+      });
+      const raw = await res.text();
+      const json = this.parse(raw);
+      return { status: res.status, json, raw, accepted: res.status === 200 && json?.status === 'ok' };
+    }
+
+    // webroot: the older web beacon at the site root
+    const r = await this.post('/stories/reel/seen', {
+      reelMediaId: pk,
+      reelMediaOwnerId: owner,
       reelId: rid,
       reelMediaTakenAt: String(taken),
       viewSeenAt: String(nowSec),
     });
-    this.lastSeenDebug = { method: 'rest', status: r.status, body: r.raw.slice(0, 700) };
-    if (this.isRateLimitPayload(r.status, r.json, r.raw)) {
-      throw new IgRateLimitError(
-        this.message(r.json, r.status, r.raw) || 'Instagram temporarily restricted story views.',
-        r.status,
-        r.raw
-      );
+    return { ...r, accepted: r.status >= 200 && r.status < 300 && r.json?.status === 'ok' };
+  }
+
+  /** Reads one reel through the REST shapes (`reels`, `reels_media`, or `reel`). */
+  private static reelFromRest(json: any, ownerId: string): IgUserStoryReel | undefined {
+    if (!json) return undefined;
+    if (json.reel) {
+      const r = this.parseReelNode(json.reel);
+      if (r?.ownerId === ownerId) return r;
     }
-    if (r.status >= 200 && r.status < 300 && r.json && (r.json.status === 'ok' || r.json.data)) {
-      return { via: 'rest' };
-    }
-    throw new IgError(this.message(r.json, r.status, r.raw) || gqlError, r.status, r.raw);
+    return this.extractReelsFromPayload(json).find((r) => r.ownerId === ownerId);
   }
 
   /**
-   * Reads one account's reel `seen` watermark from both sources separately, for calibration
-   * and the diagnostic report.
+   * Reads one account's reel `seen` watermark from every source separately: web GraphQL,
+   * www REST reels_media, www user story feed, and the app host's reels_media.
    */
-  public static async readSeenBothWays(ownerId: string): Promise<{
-    graphql: { ok: boolean; seen?: number; known: boolean };
-    rest: { ok: boolean; seen?: number; known: boolean };
-  }> {
-    const out = {
-      graphql: { ok: false, known: false } as { ok: boolean; seen?: number; known: boolean },
-      rest: { ok: false, known: false } as { ok: boolean; seen?: number; known: boolean },
+  public static async readSeenAll(ownerId: string): Promise<Record<SeenReader, SeenReading>> {
+    const blank = (): SeenReading => ({ ok: false, status: 0, known: false });
+    const out: Record<SeenReader, SeenReading> = { graphql: blank(), rest: blank(), userStory: blank(), host: blank() };
+    const take = (key: SeenReader, reel: IgUserStoryReel | undefined) => {
+      if (reel?.seenKnown) {
+        out[key].known = true;
+        out[key].seen = reel.seenWatermark;
+      }
     };
     try {
       const g = await this.tryGraphqlReelsBatch([ownerId]);
       out.graphql.ok = g.ok;
-      const reel = g.reels.find((r) => r.ownerId === ownerId);
-      if (reel?.seenKnown) {
-        out.graphql.known = true;
-        out.graphql.seen = reel.seenWatermark;
-      }
+      out.graphql.status = g.ok ? 200 : 0;
+      take('graphql', g.reels.find((r) => r.ownerId === ownerId));
     } catch {
       // Left as not ok
     }
-    try {
-      const rest = await this.tryRestReelsBatch([ownerId]);
-      out.rest.ok = Boolean(rest);
-      const reel = rest?.find((r) => r.ownerId === ownerId);
-      if (reel?.seenKnown) {
-        out.rest.known = true;
-        out.rest.seen = reel.seenWatermark;
+    for (const [key, url] of [
+      ['rest', `/api/v1/feed/reels_media/?reel_ids=${ownerId}`],
+      ['userStory', `/api/v1/feed/user/${ownerId}/story/`],
+    ] as Array<[SeenReader, string]>) {
+      try {
+        const res = await fetch(url, { credentials: 'include', headers: this.headers() });
+        out[key].status = res.status;
+        out[key].ok = res.ok;
+        take(key, this.reelFromRest(this.parse(await res.text()), ownerId));
+      } catch {
+        // Left as not ok
       }
-    } catch {
-      // Left as not ok
     }
+    const h = await this.hostRequest('GET', `/api/v1/feed/reels_media/?reel_ids=${ownerId}`);
+    out.host.status = h.status;
+    out.host.ok = h.ok;
+    take('host', this.reelFromRest(h.json, ownerId));
     return out;
   }
 }

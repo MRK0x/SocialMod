@@ -190,6 +190,38 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // App-host relay for the story tools: a few i.instagram.com endpoints the mobile app uses
+  // (story seen batch, reels_media, likers_chrono). Same session cookies; whitelisted paths
+  // only; callers must be our own content script on instagram.com.
+  if (message?.action === 'IG_HOST_REQUEST') {
+    const fromIg =
+      sender.id === chrome.runtime.id && typeof sender.url === 'string' && /^https:\/\/www\.instagram\.com\//.test(sender.url);
+    const path = String(message.path || '');
+    const allowed =
+      /^\/api\/v2\/media\/seen\/\?reel=1&live_vod=0(&reel_skipped=0&live_vod_skipped=0)?$/.test(path) ||
+      /^\/api\/v1\/feed\/reels_media\/\?(reel_ids=\d{1,25}&?){1,20}$/.test(path) ||
+      /^\/api\/v1\/feed\/user\/\d{1,25}\/story\/$/.test(path) ||
+      /^\/api\/v1\/media\/\d{5,25}\/likers_chrono\/(\?max_id=[A-Za-z0-9_%=.!~*'()-]{1,400})?$/.test(path);
+    if (!fromIg || !allowed) {
+      sendResponse({ ok: false, status: 0, body: 'not allowed' });
+      return false;
+    }
+    const isPost = message.method === 'POST';
+    fetch(`https://i.instagram.com${path}`, {
+      method: isPost ? 'POST' : 'GET',
+      credentials: 'include',
+      headers: {
+        'X-IG-App-ID': '936619743392459',
+        'X-CSRFToken': String(message.csrf || ''),
+        ...(isPost ? { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' } : {}),
+      },
+      body: isPost ? String(message.body || '') : undefined,
+    })
+      .then(async (res) => sendResponse({ ok: res.ok, status: res.status, body: (await res.text()).slice(0, 400_000) }))
+      .catch((err) => sendResponse({ ok: false, status: 0, body: String(err?.message || err) }));
+    return true;
+  }
+
   // Temporarily lift RULE_GHOST_STORY only while user explicitly runs Commenters Story Viewer
   if (message?.action === 'STORY_SEEN_BYPASS') {
     storySeenBypassActive = Boolean(message.active);

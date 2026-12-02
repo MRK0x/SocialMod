@@ -71,6 +71,7 @@ const WHITELISTED_METHODS = new Set<BridgeMethod>([
   'stories.stop',
   'stories.clearLog',
   'stories.stopAll',
+  'stories.startUsers',
   'stories.queueRemove',
   'stories.queueClear',
   'stories.queueResume',
@@ -472,6 +473,22 @@ async function dispatchMethod(
     case 'stories.clearLog': {
       await CommenterStoryViewer.clearLog();
       return { ok: true };
+    }
+
+    case 'stories.startUsers': {
+      const raw = (args[0] && typeof args[0] === 'object' ? args[0] : {}) as { usernames?: unknown; lab?: unknown };
+      const usernames = (Array.isArray(raw.usernames) ? raw.usernames : [])
+        .map((u) => String(u || '').trim().replace(/^@/, '').toLowerCase())
+        .filter((u) => /^[a-z0-9._]{1,30}$/.test(u))
+        .slice(0, 50);
+      if (!usernames.length) throw new Error('Invalid username.');
+      const queued = await CommenterStoryViewer.enqueue({
+        idOrCode: `users:${usernames.join(',')}`,
+        usernames,
+        lab: raw.lab === true,
+        slidesPerAccount: raw.lab === true ? 0 : undefined,
+      });
+      return { started: queued.position === 0 && !queued.duplicate, ...queued };
     }
 
     case 'stories.stopAll': {

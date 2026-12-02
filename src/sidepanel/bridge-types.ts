@@ -121,6 +121,7 @@ export type BridgeMethod =
   | 'stories.stop'
   | 'stories.clearLog'
   | 'stories.stopAll'
+  | 'stories.startUsers'
   | 'stories.queueRemove'
   | 'stories.queueClear'
   | 'stories.queueResume'

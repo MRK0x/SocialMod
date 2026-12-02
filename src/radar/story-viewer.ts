@@ -7,6 +7,7 @@ import {
   STORY_AUDIENCE_MAX,
   StoryAudienceSource,
   StoryNote,
+  StorySeenMethod,
   StoryViewerStatus,
   StoryViewerTarget,
   ViewedStoryLogEntry,
@@ -47,7 +48,7 @@ interface AccountRun {
   slides: IgUserStoryReel['slides'];
   done: number;
   viewed: number;
-  lastVia: 'graphql' | 'rest';
+  lastVia: SeenMethod;
   /** Slides Instagram accepted, kept for the post-run verification */
   viewedSlides: IgUserStoryReel['slides'];
   logEntry?: ViewedStoryLogEntry;
@@ -58,8 +59,10 @@ const VERIFY_SETTLE_MS = 2500;
 const METHOD_KEY = 'socialmodStorySeenMethod';
 /** Accounts tried when a test story vanishes before it can be checked */
 const CALIBRATION_ACCOUNTS = 3;
+/** Late re-read when Instagram took a view but its seen record had not moved yet */
+const LATE_RECHECK_MS = 20_000;
 
-type SeenMethod = 'graphql' | 'rest';
+type SeenMethod = StorySeenMethod;
 
 interface CalibrationResult {
   outcome: 'confirmed' | 'failed' | 'unverifiable' | 'stopped';
@@ -115,6 +118,8 @@ export class CommenterStoryViewer {
   private static persistTimer: ReturnType<typeof setTimeout> | null = null;
   /** Last seen method Instagram confirmed; tried first in the next calibration */
   private static preferredMethod: SeenMethod = 'graphql';
+  /** Settle time before the end-of-run verification (raised when Instagram is seen to lag) */
+  private static verifySettleMs = VERIFY_SETTLE_MS;
 
   private static readonly queue = new SerialJobQueue<StoryViewerTarget>(
     QUEUE_KEY,
@@ -144,7 +149,7 @@ export class CommenterStoryViewer {
 
       try {
         const m = (await chrome.storage.local.get(METHOD_KEY))?.[METHOD_KEY];
-        if (m === 'graphql' || m === 'rest') this.preferredMethod = m;
+        if (IgWeb.SEEN_METHODS.includes(m)) this.preferredMethod = m;
       } catch {
         // Keep default
       }
@@ -395,7 +400,9 @@ export class CommenterStoryViewer {
       slidesPerAccount: Math.max(0, Math.round(target.slidesPerAccount ?? r?.storySlidesPerAccount ?? 0)),
       slideOrder: target.slideOrder ?? r?.storySlideOrder ?? 'oldest',
     };
-    const key = `${String(target.shortcode || target.idOrCode)}|${frozen.source}`;
+    const key = target.usernames?.length
+      ? `users:${target.usernames.join(',').toLowerCase()}|${target.lab ? 'lab' : 'watch'}`
+      : `${String(target.shortcode || target.idOrCode)}|${frozen.source}`;
     const label = this.labelFor(frozen);
     const res = this.queue.enqueue(key, label, frozen);
     if (res.position > 0 && !res.duplicate && this.isRunning()) {
@@ -411,6 +418,7 @@ export class CommenterStoryViewer {
   }
 
   private static labelFor(target: StoryViewerTarget): string {
+    if (target.usernames?.length) return target.usernames.map((u) => `@${u}`).join(', ');
     return target.ownerUsername
       ? `@${target.ownerUsername}${target.shortcode ? ` · ${target.shortcode}` : ''}`
       : target.shortcode || target.idOrCode;
@@ -426,6 +434,24 @@ export class CommenterStoryViewer {
   ): Promise<{ users: AudienceUser[]; commenters: number; likers: number }> {
     const limit = Math.max(1, Math.min(STORY_AUDIENCE_MAX, target.audienceLimit ?? 1000));
     const source: StoryAudienceSource = target.source ?? 'commenters';
+
+    // Specific accounts typed by the user (e.g. their own second account for a test)
+    if (target.usernames?.length) {
+      const users: AudienceUser[] = [];
+      const names = target.usernames.slice(0, 50);
+      for (let i = 0; i < names.length; i++) {
+        if (isStopped()) break;
+        this.updateStatus({ note: { code: 'resolvingUsers', done: i, total: names.length } });
+        try {
+          const u = await IgWeb.userByName(names[i]);
+          if (u.id !== myId && !users.some((x) => x.id === u.id)) users.push({ id: u.id, username: u.username, hasHint: true });
+        } catch (err) {
+          if (isRateLimit(err)) throw err;
+        }
+        if (i + 1 < names.length) await new Promise((r) => setTimeout(r, 300));
+      }
+      return { users, commenters: 0, likers: 0 };
+    }
 
     const commenters = new Map<string, AudienceUser>();
     if (source !== 'likers') {
@@ -622,14 +648,14 @@ export class CommenterStoryViewer {
       for (const reel of discovery.reels) {
         if (reel.ownerId === myId) continue;
         let unseen = reel.slides
-          .filter((s) => !s.isSeen && !this.ledger.viewedSlides[s.pk])
+          .filter((s) => target.lab || (!s.isSeen && !this.ledger.viewedSlides[s.pk]))
           .sort((x, y) => (newestFirst ? y.takenAt - x.takenAt : x.takenAt - y.takenAt));
         if (perAccount > 0) unseen = unseen.slice(0, perAccount);
         if (!unseen.length) {
           alreadySeenAccounts++;
           continue;
         }
-        accounts.push({ reel, slides: unseen, done: 0, viewed: 0, lastVia: 'rest', viewedSlides: [] });
+        accounts.push({ reel, slides: unseen, done: 0, viewed: 0, lastVia: 'graphql', viewedSlides: [] });
         totalSlides += unseen.length;
       }
 
@@ -657,6 +683,11 @@ export class CommenterStoryViewer {
         phase: 'viewing',
         note: { code: 'viewing', slides: totalSlides, accounts: accounts.length },
       });
+
+      if (target.lab) {
+        await this.runLab(accounts, token);
+        return 'next';
+      }
 
       const result = await this.viewAll(accounts, target, token, isStopped);
       if (result.calibrationFailed) {
@@ -899,7 +930,7 @@ export class CommenterStoryViewer {
 
     const check = async (list: AccountRun[]) => {
       this.updateStatus({ phase: 'verifying', currentUser: undefined, note: { code: 'verifying', done: 0, total: list.length } });
-      if (!(await this.waitDelay(VERIFY_SETTLE_MS, token))) return null;
+      if (!(await this.waitDelay(this.verifySettleMs, token))) return null;
       return IgWeb.verifyStoriesSeen(
         list.map((a) => ({ ownerId: a.reel.ownerId, takenAt: Math.max(...a.viewedSlides.map((s) => s.takenAt)) })),
         {
@@ -963,10 +994,12 @@ export class CommenterStoryViewer {
   }
 
   /**
-   * Views one story and asks Instagram whether it was recorded, first with the method that
-   * worked last time, then with the other one. The method Instagram confirms is used for
-   * the rest of the job. If a test story vanishes (no seen record to read), the next
-   * account is tried, up to CALIBRATION_ACCOUNTS.
+   * Views one story and asks Instagram whether it was recorded, trying each seen method in
+   * turn (the one that worked last time first) until Instagram's seen record moves. The
+   * record is read from every source (web GraphQL, www REST, user story feed, app host), so
+   * a single broken reader cannot hide a working method. If nothing moved but a request was
+   * accepted, one late re-read (Instagram can lag) decides before giving up. If a test story
+   * vanishes, the next account is tried, up to CALIBRATION_ACCOUNTS.
    */
   private static async calibrate(accounts: AccountRun[], token: number): Promise<CalibrationResult> {
     const report: Record<string, unknown> = {
@@ -978,8 +1011,21 @@ export class CommenterStoryViewer {
       tests: [] as unknown[],
     };
     const used: CalibrationResult['used'] = [];
-    const order: SeenMethod[] = this.preferredMethod === 'rest' ? ['rest', 'graphql'] : ['graphql', 'rest'];
+    const order: SeenMethod[] = [this.preferredMethod, ...IgWeb.SEEN_METHODS.filter((m) => m !== this.preferredMethod)];
     let sawDefinitiveNo = false;
+
+    const confirmedBy = (after: Awaited<ReturnType<typeof IgWeb.readSeenAll>>, takenAt: number) =>
+      Object.values(after).some((x) => x.known && (x.seen ?? 0) >= takenAt);
+    const anyKnownIn = (after: Awaited<ReturnType<typeof IgWeb.readSeenAll>>) => Object.values(after).some((x) => x.known);
+
+    const remember = async (m: SeenMethod) => {
+      this.preferredMethod = m;
+      try {
+        await chrome.storage.local.set({ [METHOD_KEY]: m });
+      } catch {
+        // Ignored
+      }
+    };
 
     for (const acc of accounts.slice(0, CALIBRATION_ACCOUNTS)) {
       const slideIdx = 0;
@@ -1027,33 +1073,47 @@ export class CommenterStoryViewer {
         // Read through a widened type: TS narrowed it to null after the reset above
         const dbg = (IgWeb as { lastSeenDebug: unknown }).lastSeenDebug;
         attempt.response = dbg ? JSON.parse(JSON.stringify(dbg)) : null;
+        if (!attempt.accepted) continue; // nothing was sent that Instagram took: no need to wait
 
         if (!(await this.waitDelay(VERIFY_SETTLE_MS, token))) {
           used.push({ acc, slideIdx, accepted, via: acceptedVia });
           return { outcome: 'stopped', used, report };
         }
-        const after = await IgWeb.readSeenBothWays(acc.reel.ownerId);
+        const after = await IgWeb.readSeenAll(acc.reel.ownerId);
         attempt.seenAfter = after;
-        const readings = [after.graphql, after.rest].filter((x) => x.known);
-        if (readings.length) anyKnown = true;
-        const confirmed = readings.some((x) => (x.seen ?? 0) >= slide.takenAt);
-        attempt.confirmed = confirmed;
-        if (confirmed) {
+        if (anyKnownIn(after)) anyKnown = true;
+        if (confirmedBy(after, slide.takenAt)) {
+          attempt.confirmed = true;
           used.push({ acc, slideIdx, accepted: true, via: m });
-          this.preferredMethod = m;
           report.result = `confirmed:${m}`;
-          try {
-            await chrome.storage.local.set({ [METHOD_KEY]: m });
-          } catch {
-            // Ignored
-          }
+          await remember(m);
           return { outcome: 'confirmed', method: m, used, report };
+        }
+        attempt.confirmed = false;
+      }
+
+      // Instagram may record views with a delay: one late look before deciding
+      if (accepted) {
+        this.updateStatus({ note: { code: 'verifying', done: 0, total: 1 } });
+        if (!(await this.waitDelay(LATE_RECHECK_MS, token))) {
+          used.push({ acc, slideIdx, accepted, via: acceptedVia });
+          return { outcome: 'stopped', used, report };
+        }
+        const late = await IgWeb.readSeenAll(acc.reel.ownerId);
+        test.lateRecheck = { afterMs: LATE_RECHECK_MS, readings: late };
+        if (anyKnownIn(late)) anyKnown = true;
+        if (confirmedBy(late, slide.takenAt) && acceptedVia) {
+          used.push({ acc, slideIdx, accepted: true, via: acceptedVia });
+          report.result = `confirmed-late:${acceptedVia}`;
+          this.verifySettleMs = LATE_RECHECK_MS;
+          await remember(acceptedVia);
+          return { outcome: 'confirmed', method: acceptedVia, used, report };
         }
       }
 
       used.push({ acc, slideIdx, accepted, via: acceptedVia });
       if (anyKnown) {
-        // Instagram answered with a seen record and neither method moved it
+        // Instagram answered with a seen record and no method moved it
         sawDefinitiveNo = true;
         break;
       }
@@ -1061,5 +1121,86 @@ export class CommenterStoryViewer {
 
     report.result = sawDefinitiveNo ? 'failed' : 'unverifiable';
     return { outcome: sawDefinitiveNo ? 'failed' : 'unverifiable', used, report };
+  }
+
+  /**
+   * Seen test for the user's own second account: every story gets a different seen method
+   * (in posting order), then Instagram's seen record is read from every source. The user
+   * then opens each story's viewers list on that account: the stories that list them show
+   * which methods Instagram really counts. Nothing is assumed; the report holds the raw data.
+   */
+  private static async runLab(accounts: AccountRun[], token: number): Promise<void> {
+    const methods = IgWeb.SEEN_METHODS;
+    const report: Record<string, unknown> = {
+      kind: 'seen-test',
+      at: new Date().toISOString(),
+      extension: chrome.runtime.getManifest?.().version,
+      ghostStory: Boolean(SettingsManager.get().ghostModeStory),
+      accounts: [] as unknown[],
+    };
+    let slidesDone = 0;
+    let lastUsername = '';
+    for (const acc of accounts) {
+      lastUsername = acc.reel.username || acc.reel.ownerId;
+      const slides = [...acc.slides].sort((a, b) => a.takenAt - b.takenAt);
+      const entry: Record<string, unknown> = {
+        username: lastUsername,
+        ownerId: acc.reel.ownerId,
+        seenBefore: { watermark: acc.reel.seenWatermark, known: acc.reel.seenKnown },
+        stories: [] as unknown[],
+      };
+      (report.accounts as unknown[]).push(entry);
+      for (let i = 0; i < slides.length; i++) {
+        if (!(await this.waitIfPaused(token))) return;
+        const slide = slides[i];
+        const m = methods[i % methods.length];
+        this.updateStatus({
+          phase: 'viewing',
+          note: { code: 'calibrating', method: m },
+          currentUser: {
+            id: acc.reel.ownerId,
+            username: lastUsername,
+            picUrl: acc.reel.picUrl,
+            slideIndex: i + 1,
+            slideTotal: slides.length,
+          },
+        });
+        const row: Record<string, unknown> = {
+          story: i + 1,
+          postedAt: new Date(slide.takenAt * 1000).toLocaleTimeString(),
+          takenAt: slide.takenAt,
+          method: m,
+        };
+        IgWeb.lastSeenDebug = null;
+        try {
+          await IgWeb.markStorySeen(acc.reel.ownerId, slide.pk, slide.takenAt, acc.reel.reelId, { method: m });
+          row.accepted = true;
+          slidesDone++;
+        } catch (err: any) {
+          row.accepted = false;
+          row.error = String(err?.message || err).slice(0, 200);
+          if (isRateLimit(err)) {
+            (entry.stories as unknown[]).push(row);
+            break;
+          }
+        }
+        const dbg = (IgWeb as { lastSeenDebug: unknown }).lastSeenDebug as { status?: number; body?: string } | null;
+        row.http = dbg?.status ?? 0;
+        row.reply = String(dbg?.body || '').slice(0, 240);
+        (entry.stories as unknown[]).push(row);
+        this.updateStatus({ slidesViewed: slidesDone });
+        if (!(await this.waitDelay(1500, token))) return;
+      }
+      if (!(await this.waitDelay(VERIFY_SETTLE_MS, token))) return;
+      entry.seenAfter = await IgWeb.readSeenAll(acc.reel.ownerId);
+      if (!(await this.waitDelay(LATE_RECHECK_MS, token))) return;
+      entry.seenAfterLate = await IgWeb.readSeenAll(acc.reel.ownerId);
+    }
+    this.updateStatus({
+      phase: 'done',
+      currentUser: undefined,
+      diagnosticReport: JSON.stringify(report, null, 1),
+      note: { code: 'labDone', slides: slidesDone, username: lastUsername },
+    });
   }
 }

@@ -1,6 +1,24 @@
 import { localizeError } from '../core/error-i18n';
 import type { Language } from '../types';
 
+/** How a view was sent: web GraphQL, the app seen endpoint (www or app host), or the old web beacon */
+export type StorySeenMethod = 'graphql' | 'v2' | 'v2host' | 'webroot';
+
+export function seenMethodLabel(m: StorySeenMethod | 'rest' | undefined): string {
+  switch (m) {
+    case 'graphql':
+      return 'GraphQL';
+    case 'v2':
+      return 'App API (www)';
+    case 'v2host':
+      return 'App API (i.instagram.com)';
+    case 'webroot':
+      return 'Web beacon';
+    default:
+      return 'REST';
+  }
+}
+
 export interface ViewedStoryLogEntry {
   userId: string;
   username: string;
@@ -8,7 +26,7 @@ export interface ViewedStoryLogEntry {
   slidesViewed: number;
   postShortcode?: string;
   postUrl?: string;
-  via: 'graphql' | 'rest';
+  via: StorySeenMethod | 'rest';
   at: number;
   /** Instagram's own seen record checked after viewing */
   verify?: 'confirmed' | 'unconfirmed' | 'unknown';
@@ -36,6 +54,10 @@ export interface StoryViewerTarget {
   /** Slides to watch per account (0 = all) */
   slidesPerAccount?: number;
   slideOrder?: StorySlideOrder;
+  /** Watch these accounts instead of a post's audience */
+  usernames?: string[];
+  /** Seen test: each story of the account gets a different method, for a viewers-list check */
+  lab?: boolean;
 }
 
 export interface JobQueueEntry {
@@ -67,9 +89,11 @@ export type StoryNote =
   | { code: 'viewing'; slides: number; accounts: number }
   | { code: 'completed'; slides: number; accounts: number }
   | { code: 'verifying'; done: number; total: number }
-  | { code: 'calibrating'; method: 'graphql' | 'rest' }
-  | { code: 'calibrated'; method: 'graphql' | 'rest' }
+  | { code: 'calibrating'; method: StorySeenMethod }
+  | { code: 'calibrated'; method: StorySeenMethod }
   | { code: 'calibrationFailed' }
+  | { code: 'resolvingUsers'; done: number; total: number }
+  | { code: 'labDone'; slides: number; username: string }
   | { code: 'calibrationUnverifiable' }
   | { code: 'retryingUnconfirmed'; accounts: number }
   | { code: 'verified'; slides: number; accounts: number; confirmed: number; unconfirmed: number; unknown: number }
@@ -98,7 +122,7 @@ export interface StoryViewerStatus {
   verifyUnconfirmed?: number;
   verifyUnknown?: number;
   /** Seen method Instagram confirmed for this job (tested on the first story) */
-  seenMethod?: 'graphql' | 'rest';
+  seenMethod?: StorySeenMethod;
   calibration?: 'confirmed' | 'failed' | 'unverifiable';
   /** Raw evidence (no cookies/tokens) when Instagram did not confirm a test view */
   diagnosticReport?: string;
@@ -187,12 +211,18 @@ export function formatStoryNote(note: StoryNote | undefined, lang: Language): st
         : `Completed: viewed ${note.slides} stories across ${note.accounts} accounts ✓`;
     case 'calibrating':
       return ar
-        ? `اختبار طريقة المشاهدة (${note.method === 'graphql' ? 'GraphQL' : 'REST'}) والتأكد من إنستقرام أنها تُسجَّل…`
-        : `Testing the view method (${note.method === 'graphql' ? 'GraphQL' : 'REST'}) and checking with Instagram that it counts…`;
+        ? `اختبار طريقة المشاهدة (${seenMethodLabel(note.method)}) والتأكد من إنستقرام أنها تُسجَّل…`
+        : `Testing the view method (${seenMethodLabel(note.method)}) and checking with Instagram that it counts…`;
     case 'calibrated':
       return ar
-        ? `أكّد إنستقرام أن المشاهدة تُسجَّل بطريقة ${note.method === 'graphql' ? 'GraphQL' : 'REST'} — جاري الإكمال بها.`
-        : `Instagram confirmed views count via ${note.method === 'graphql' ? 'GraphQL' : 'REST'} — continuing with it.`;
+        ? `أكّد إنستقرام أن المشاهدة تُسجَّل بطريقة ${seenMethodLabel(note.method)} — جاري الإكمال بها.`
+        : `Instagram confirmed views count via ${seenMethodLabel(note.method)} — continuing with it.`;
+    case 'resolvingUsers':
+      return ar ? `جاري البحث عن الحسابات… (${note.done} / ${note.total})` : `Looking up accounts… (${note.done} / ${note.total})`;
+    case 'labDone':
+      return ar
+        ? `انتهى الاختبار على ${note.slides} ستوري. افتح حساب @${note.username} من الجوال، وفي كل ستوري افتح قائمة المشاهدين: الستوري التي يظهر فيها اسمك تعني أن طريقتها تعمل. انسخ التقرير وأرسله مع أرقام الستوريات التي ظهرت فيها.`
+        : `Test finished on ${note.slides} stories. Open @${note.username} on your phone and check each story's viewers: every story that lists you means its method works. Copy the report and send it with the story numbers that listed you.`;
     case 'calibrationFailed':
       return ar
         ? 'لم يسجّل إنستقرام مشاهدة الاختبار بأي طريقة، فتم إيقاف المهمة لتجنّب طلبات بلا فائدة. انسخ تقرير التشخيص وأرسله.'

@@ -5,6 +5,7 @@ import {
   formatLikeNote,
   formatStoryNote,
   JobQueueEntry,
+  seenMethodLabel,
   STORY_AUDIENCE_MAX,
   StoryViewerStatus,
   ViewedStoryLogEntry,
@@ -172,6 +173,9 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
   const queueHost = document.createElement('div');
   queueHost.className = 'radar-slot';
 
+  const accountsCard = document.createElement('div');
+  accountsCard.className = 'info-card';
+
   const likesCard = document.createElement('div');
   likesCard.className = 'info-card';
 
@@ -189,6 +193,7 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     controlCard,
     progressHost,
     queueHost,
+    accountsCard,
     likesCard,
     likesProgressHost,
     likesQueueHost,
@@ -652,7 +657,7 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
       const mRow = document.createElement('div');
       mRow.className = 'radar-chip-row';
       mRow.appendChild(
-        uiBadge(`${c('storiesMethodConfirmed')}: ${status.seenMethod === 'graphql' ? 'GraphQL' : 'REST'} ✓`, 'success')
+        uiBadge(`${c('storiesMethodConfirmed')}: ${seenMethodLabel(status.seenMethod)} ✓`, 'success')
       );
       card.appendChild(mRow);
     }
@@ -782,6 +787,51 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     });
     card.appendChild(stack);
     host.appendChild(card);
+  };
+
+  // ───────────── Specific accounts + seen test ─────────────
+
+  let accountsInputValue = '';
+  const renderAccountsCard = () => {
+    accountsCard.replaceChildren();
+    const title = document.createElement('div');
+    title.className = 'info-title';
+    title.textContent = c('storiesAccountsTitle');
+    const sub = document.createElement('p');
+    sub.className = 'info-sub';
+    sub.textContent = c('storiesAccountsSub');
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'input-ctrl ltr';
+    input.dir = 'ltr';
+    input.placeholder = c('storiesAccountsPh');
+    input.value = accountsInputValue;
+    input.addEventListener('input', () => {
+      accountsInputValue = input.value;
+    });
+    const parse = () =>
+      accountsInputValue
+        .split(/[\s,،]+/)
+        .map((u) => u.trim().replace(/^@/, ''))
+        .filter(Boolean);
+    const run = async (lab: boolean) => {
+      const usernames = parse();
+      if (!usernames.length) return;
+      localError = null;
+      try {
+        await bridge.call('stories.startUsers', { usernames, lab });
+      } catch (err: any) {
+        localError = err?.message || String(err);
+        renderProgress();
+      }
+    };
+    const row = document.createElement('div');
+    row.className = 'btn-row';
+    row.append(
+      uiButton({ label: c('storiesAccountsWatch'), iconSvg: Icons.eye, variant: 'secondary', size: 'sm', onClick: () => void run(false) }),
+      uiButton({ label: c('storiesSeenTest'), variant: 'ghost', size: 'sm', onClick: () => void run(true) })
+    );
+    accountsCard.append(title, sub, input, row, hint('storiesSeenTestHint'));
   };
 
   // ───────────── Comment likes ─────────────
@@ -1117,6 +1167,7 @@ export function initStoriesView(deps: StoriesViewDeps): StoriesViewController {
     renderControlCard(true);
     renderProgress();
     renderQueue(queueHost, status.queue, status.queueHeld, 'stories');
+    renderAccountsCard();
     renderLikesCard(true);
     renderLikesProgress();
     renderQueue(likesQueueHost, likeStatus.queue, likeStatus.queueHeld, 'likes');
