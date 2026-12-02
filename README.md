@@ -261,6 +261,13 @@ SocialMod has two independent AI layers.
 
 ## 📦 Install
 
+**From a release (no build needed):**
+
+1. Download `SocialMod-<version>.zip` from the [latest release](https://github.com/MRK0x/SocialMod/releases/latest) and unzip it to a folder you will keep (do not delete it after installing).
+2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
+3. Click **Load unpacked** and choose the unzipped folder (the one that contains `manifest.json`).
+4. Open instagram.com and refresh. To update later, unzip the new release over the same folder and press **Reload** on the extension.
+
 **From source:**
 
 ```bash
