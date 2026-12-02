@@ -59,7 +59,9 @@ Instagram's phone app can do things its website can't: stories with music, inter
 - 60 fps Reels/video scrubber with glass controls
 - YouTube-style keyboard shortcuts, hold-to-speed, auto-advance
 - HD video and full-resolution image download
-- **AI Post Radar & Story Viewer**: viral breakdown, tools vault, niche comment training bank, and unlimited commenters' story viewer
+- **AI Post Radar & Story Viewer**: viral breakdown, tools vault, niche comment training bank, and an audience story viewer (commenters and/or likers, up to 3,000 accounts per post, Normal or Turbo speed)
+- **Comment likes**: like one comment from each commenter on a post, with your own count and delay
+- **Job queue**: start another post while a run is going and it waits its turn, even across page reloads
 
 </td>
 <td valign="top">
@@ -284,7 +286,9 @@ Then in your browser:
 |---|---|
 | **Open the Side Panel or search controls** | Click the **SocialMod** toolbar icon (or the floating side handle on the page) to open the Side Panel beside your tab. Press `Ctrl+K` (`⌘K` on macOS) inside the panel to jump to any view, setting, or quick action. |
 | **Scan a post with AI Radar** | Hover any post or Reel and click **Radar Scan** (or open **Radar** → **Scan current**) to get its viral breakdown, discovered tools, and niche-trained smart comments. |
-| **Watch commenters' stories** | Hover any post or Reel and click **Stories** (or open **Stories** in the Side Panel), set your delay in seconds, and click **Watch all commenters' stories now**. |
+| **Watch audience stories** | Hover any post or Reel and click **Stories** (or open **Stories** in the Side Panel). Choose the audience (**Commenters**, **Likers** or **Both**), how many accounts to check (100 to 1,000, or a custom number up to 3,000), how many stories per account (1, 2, 3, 5, All or custom, oldest or newest first), and the speed: **Normal** uses your delay in seconds, **Turbo** watches several stories in parallel and drops to Normal on its own if Instagram slows it down. Click **Watch stories now**. |
+| **Queue several posts** | While a run is going, focus another post and click **Add to queue**. Queued jobs start one after another, keep the options you chose, and survive a page reload. **Stop** ends only the current job; **Stop all** also clears the queue. After an Instagram limit the queue waits until you click **Resume queue**. |
+| **Like commenters' comments** | In the **Stories** view, under **Like Commenters' Comments**, pick how many commenters (50, 100, 200, 500, All or any custom number) and the delay between likes, then click **Start liking now**. Your own comments and ones you already liked are skipped. |
 | **Post a story with music** | Open **Create** → **Story** (or click **+** on Instagram) → pick a photo or video → 🎵 → choose a song (or *From computer*) → pick the start or a highlight → **Your story** / **Close friends** → **Share**. |
 | **Add stickers** | In the story editor click the sticker icon → poll, question, countdown, quiz, slider, mention, hashtag, location, link. Click a sticker again to edit it. |
 | **Publish a carousel** | Open **Create** → **Post / Carousel** → drop up to 20 files → drag to reorder → choose aspect → write the caption → **Share**. |

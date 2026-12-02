@@ -32,7 +32,9 @@ flowchart TB
         RANA["RadarAnalyzer (Multimodal Vision + Few-Shot Prompting)"]
         RVAU["RadarVault (Reports, Tools CSV, Quotas)"]
         CBANK["CommentBank (12+ Niches, Spam Filter)"]
-        SVIEW["CommenterStoryViewer (Unlimited Queue + StoryNote)"]
+        SVIEW["CommenterStoryViewer (Audience + Turbo + StoryNote)"]
+        CLIKE["CommentLiker (One Like per Commenter)"]
+        JQUEUE["SerialJobQueue (sessionStorage, Hold on Rate Limit)"]
       end
 
       subgraph UiLayer["Page-Anchored Shadow DOM Surfaces (src/ui/)"]
@@ -87,6 +89,10 @@ flowchart TB
   BRIDGE_P <-->|"chrome.tabs.connect('socialmod-panel')"| BRIDGE_C
   BRIDGE_C --> RRUN
   BRIDGE_C --> SVIEW
+  BRIDGE_C --> CLIKE
+  CLIKE --> IGWEB
+  SVIEW --> JQUEUE
+  CLIKE --> JQUEUE
   BRIDGE_C --> STUDIO
   BRIDGE_C --> MODS
   SPANEL <-->|"chrome.storage (sync + local)"| RVAU
@@ -123,7 +129,7 @@ sequenceDiagram
     BridgeC--xBridgeP: onDisconnect before handshake
     BridgeP->>BridgeP: Enter "needs_reload" state -> show Reload Tab banner
   else Connected
-    BridgeC-->>BridgeP: Push initial snapshots (context, radar.status, stories.status, stories.log, ai.run, profileTools.status)
+    BridgeC-->>BridgeP: Push initial snapshots (context, radar.status, stories.status, stories.log, likes.status, ai.run, profileTools.status)
     opt Now or Settings->Status visible
       BridgeP->>BridgeC: { kind: "call", method: "diagnostics.subscribe", args: [true] }
       BridgeC-->>BridgeP: { kind: "event", topic: "diagnostics", payload } (1s poll while subscribed)
@@ -136,8 +142,8 @@ sequenceDiagram
 ```
 
 ### Bridge Contract Summary
-- **Event topics (page to panel):** `context`, `radar.status` (throttled to `<= 5/s`, includes mirrored `pendingAuto` countdown), `stories.status` (coded `StoryNote`), `stories.log`, `diagnostics` (polled only while subscribed), `ai.run`, and `profileTools.status`.
-- **Whitelisted RPC methods (panel to page):** `radar.scanCurrent`, `radar.rescan`, `radar.sendComment`, `radar.harvest`, `radar.changeNiche`, `radar.regenerateComments`, `radar.pickComment`, `radar.cancelPendingAuto`, `radar.sendPendingNow`, `stories.resolveTarget`, `stories.start`, `stories.pause`, `stories.resume`, `stories.stop`, `stories.clearLog`, `studio.open`, `composer.open`, `profile.copy`, `profile.export`, `profile.stopExport`, `ai.run`, `ai.cancel`, `media.downloadFocused`, and `diagnostics.subscribe`.
+- **Event topics (page to panel):** `context`, `radar.status` (throttled to `<= 5/s`, includes mirrored `pendingAuto` countdown), `stories.status` (coded `StoryNote`, includes the waiting queue), `stories.log`, `likes.status` (coded `LikeNote`, includes its queue), `diagnostics` (polled only while subscribed), `ai.run`, and `profileTools.status`.
+- **Whitelisted RPC methods (panel to page):** `radar.scanCurrent`, `radar.rescan`, `radar.sendComment`, `radar.harvest`, `radar.changeNiche`, `radar.regenerateComments`, `radar.pickComment`, `radar.cancelPendingAuto`, `radar.sendPendingNow`, `stories.resolveTarget`, `stories.start`, `stories.pause`, `stories.resume`, `stories.stop`, `stories.stopAll`, `stories.clearLog`, `stories.queueRemove`, `stories.queueClear`, `stories.queueResume`, `likes.start`, `likes.pause`, `likes.resume`, `likes.stop`, `likes.stopAll`, `likes.queueRemove`, `likes.queueClear`, `likes.queueResume`, `studio.open`, `composer.open`, `profile.copy`, `profile.export`, `profile.stopExport`, `ai.run`, `ai.cancel`, `media.downloadFocused`, and `diagnostics.subscribe`.
 
 ## 3. Instagram Themes 2.0 Pipeline
 
@@ -162,9 +168,13 @@ flowchart LR
   ENGINE --> DOM
 ```
 
-## 4. Commenters Story Viewer Pipeline
+## 4. Audience Story Viewer Pipeline
 
-Triggered manually from the post hover pill (`Stories`), the video HUD eye button, or the Side Panel `Stories` view without waiting for AI analysis:
+Triggered manually from the post hover pill (`Stories`), the video HUD eye button, or the Side Panel `Stories` view without waiting for AI analysis. Every start goes through a `SerialJobQueue`: if a job is already running, the new one waits and starts automatically when it ends. The queue is stored in the tab's `sessionStorage` (`socialmodStoryQueue`), so a reload restores it and re-queues the interrupted job; an Instagram rate limit holds the queue until the user resumes it. Each job freezes its options when queued: audience source (commenters, likers, or both), account limit (1 to 3,000), slides per account (0 = all), and slide order.
+
+Speed is read live from settings. **Normal** runs one view at a time with `storyDelaySeconds`. **Turbo** runs four parallel workers with a 120 to 300 ms gap and shorter paging delays; on the first rate limit it pauses 30 s, re-queues the slide, and continues at normal speed, and a second limit ends the job.
+
+The **Comment Liker** (`src/radar/comment-liker.ts`) reuses the same queue type (`socialmodCommentLikeQueue`): it pages comments until it has enough unique commenters, picks one comment per commenter (skipping your own and those you already liked), and calls `POST /api/v1/web/comments/like/{id}/` with the chosen delay and +/-25% jitter.
 
 ```mermaid
 sequenceDiagram
@@ -178,13 +188,22 @@ sequenceDiagram
   participant IG as Instagram Web Endpoints
 
   User->>Panel: Click Stories on focused post or Reel
-  Panel->>Viewer: stories.start / startForPost({ idOrCode, delaySeconds })
-  Viewer->>Web: getComments(pk, { maxPages: 0, includeReplies: true })
-  loop Multi-cursor pagination (next_min_id / next_max_id + child_comments)
-    Web->>IG: GET /api/v1/media/{pk}/comments/
-    IG-->>Web: Comments + threaded replies
-    Web-->>Viewer: onPage(fetched, batch) -> StoryNote(fetchingCommentsProgress)
+  Panel->>Viewer: stories.start / enqueue({ idOrCode, delaySeconds })
+  Viewer->>Viewer: SerialJobQueue waits for any running job
+  opt Source includes commenters
+    Viewer->>Web: getComments(pk, { includeReplies: true, stopWhen: enough unique commenters })
+    loop Multi-cursor pagination (next_min_id / next_max_id + child_comments)
+      Web->>IG: GET /api/v1/media/{pk}/comments/
+      IG-->>Web: Comments + threaded replies
+      Web-->>Viewer: onPage(fetched, batch) -> StoryNote(fetchingCommentsProgress)
+    end
   end
+  opt Source includes likers
+    Viewer->>Web: getLikers(pk, { max: limit })
+    Web->>IG: GET /api/v1/media/{pk}/likers/
+    IG-->>Web: Likers (next_max_id when paged)
+  end
+  Viewer->>Viewer: Interleave, dedupe, story hints first, cut to the limit
 
   Viewer->>Web: discoverStories(uniqueUsers)
   Web->>Main: PROBE_STORY_OPS
@@ -206,10 +225,10 @@ sequenceDiagram
     Viewer->>Bg: STORY_SEEN_BYPASS (active: true)
   end
 
-  loop Each active commenter -> each unseen slide (oldest to newest)
+  loop Each active account -> its first N unseen slides (oldest or newest first)
     Viewer->>Web: markStorySeen(ownerId, slide.pk, slide.takenAt)
     Web->>IG: POST /api/graphql (SeenMutation) or /api/v1/stories/reel/seen
-    Viewer->>Viewer: Record slide in socialmodStoryViewerLedger + wait delaySeconds
+    Viewer->>Viewer: Record slide in socialmodStoryViewerLedger + wait (Normal delay or Turbo gap)
     Viewer-->>Panel: stories.status -> formatStoryNote(note, lang)
   end
 
@@ -270,6 +289,7 @@ flowchart LR
 | `chrome.storage.local` | `socialmodRadarVault` | Scanned post reports (120), deduplicated tools vault (300), posted comment log, auto-comment quotas | `src/radar/vault.ts` |
 | `chrome.storage.local` | `socialmodCommentBank` | Up to 1,600 curated comments across 12 built-in niches and custom user niches | `src/radar/comment-bank.ts` |
 | `chrome.storage.local` | `socialmodStoryViewerLedger` | 36h viewed story slide watermarks and last 200 viewed account entries | `src/radar/story-viewer.ts` |
+| Page `sessionStorage` | `socialmodStoryQueue`, `socialmodCommentLikeQueue` | Waiting story and comment-like jobs plus the one in progress, restored after a reload in the same tab | `src/radar/job-queue.ts` |
 | `chrome.storage.local` | `socialmodStoryQueryMeta`, `socialmodStorySeenMeta` | Verified persisted GraphQL `doc_id`s and Relay `providedVars` | `src/core/ig/web.ts` |
 | `IndexedDB` | `instamod-vault` | Non-extractable AES-GCM key that encrypts the `vault:*` sessions | `src/ai/token-vault.ts` |
 | Cache Storage | `instamod-models-v1`, `instamod-clean-audio-v1`, `instamod-shield-v1` | Demucs separation weights, cached clean-audio results, and CLIP / face visual shield models | `src/ml/separation/model-store.ts`, `src/ml/separation/result-cache.ts`, `src/ml/shield/store.ts` |
@@ -298,7 +318,8 @@ flowchart LR
 - **Radar, Comment Training, and Story Engagement (`src/radar/`):**
   - `src/radar/runtime.ts`, `src/radar/analyzer.ts`, `src/radar/comment-pick.ts`: Dwell detection, multimodal analysis, and smart comment selection.
   - `src/radar/comment-bank.ts`, `src/radar/vault.ts`: Niche training bank, Tools Vault, CSV/JSON export, and auto-comment safety quotas.
-  - `src/radar/story-viewer.ts`, `src/radar/story-note.ts`: Unlimited commenter story viewer queue and pure `StoryNote` formatter.
+  - `src/radar/story-viewer.ts`, `src/radar/story-note.ts`: Audience story viewer (commenters/likers, limits, Normal/Turbo) and pure `StoryNote` / `LikeNote` formatters.
+  - `src/radar/comment-liker.ts`, `src/radar/job-queue.ts`: One-like-per-commenter runner and the serial job queue shared by stories and likes.
 
 - **Instagram Session API, AI Routing, On-Device ML, and MCP:**
   - `src/core/ig/web.ts`, `src/entrypoints/interceptor.ts`, `src/core/media-registry.ts`: Same-origin Instagram client, MAIN-world hooks, and media registry.
