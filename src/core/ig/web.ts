@@ -95,6 +95,8 @@ export interface SeenReading {
   status: number;
   known: boolean;
   seen?: number;
+  /** Why no `seen` was read: response shape summary for the diagnostic report (no tokens) */
+  detail?: string;
 }
 
 /** Instagram's own answer to "did this account's story get my view?" */
@@ -1894,11 +1896,32 @@ export class IgWeb {
         out[key].seen = reel.seenWatermark;
       }
     };
+    /** Summarises a reply so the report shows where `seen` is (or is not) */
+    const shape = (raw: string, json: any): string => {
+      if (!json) return /^\s*</.test(raw) ? 'html page (not an API route)' : `unparsed: ${raw.slice(0, 160)}`;
+      const top = Object.keys(json).slice(0, 12).join(',');
+      const reelObj =
+        json.reel ||
+        (json.reels && typeof json.reels === 'object' ? Object.values(json.reels)[0] : undefined) ||
+        (Array.isArray(json.reels_media) ? json.reels_media[0] : undefined);
+      if (!reelObj || typeof reelObj !== 'object') return `top=[${top}] no reel object; ${raw.slice(0, 200)}`;
+      const r = reelObj as Record<string, unknown>;
+      const items = Array.isArray(r.items) ? r.items.length : 'none';
+      return `top=[${top}] reelKeys=[${Object.keys(r).slice(0, 30).join(',')}] seen=${JSON.stringify(r.seen)} items=${items}`;
+    };
     try {
       const g = await this.tryGraphqlReelsBatch([ownerId]);
       out.graphql.ok = g.ok;
       out.graphql.status = g.ok ? 200 : 0;
-      take('graphql', g.reels.find((r) => r.ownerId === ownerId));
+      const reel = g.reels.find((r) => r.ownerId === ownerId);
+      take('graphql', reel);
+      if (!out.graphql.known) {
+        out.graphql.detail = g.ok
+          ? reel
+            ? 'reel returned without a seen field'
+            : `no reel for this account (${g.reels.length} reels returned)`
+          : `query failed: ${g.error || 'unknown'}`;
+      }
     } catch {
       // Left as not ok
     }
@@ -1910,7 +1933,10 @@ export class IgWeb {
         const res = await fetch(url, { credentials: 'include', headers: this.headers() });
         out[key].status = res.status;
         out[key].ok = res.ok;
-        take(key, this.reelFromRest(this.parse(await res.text()), ownerId));
+        const raw = await res.text();
+        const json = this.parse(raw);
+        take(key, this.reelFromRest(json, ownerId));
+        if (!out[key].known) out[key].detail = shape(raw, json);
       } catch {
         // Left as not ok
       }
@@ -1919,6 +1945,7 @@ export class IgWeb {
     out.host.status = h.status;
     out.host.ok = h.ok;
     take('host', this.reelFromRest(h.json, ownerId));
+    if (!out.host.known) out.host.detail = shape(h.body, h.json);
     return out;
   }
 }
